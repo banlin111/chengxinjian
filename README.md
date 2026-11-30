@@ -380,7 +380,7 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 
 ### 11.1 HTTP 接口索引
 
-共 **232 个方法/路径组合**，均加 `/api/v1` 前缀。以下类型名在后面的完整类型定义中展开；自动生成的类型别名以 OpenAPI 内定义为准。回调与 WebSocket 见第8节及 SocketEvent。
+共 **233 个方法/路径组合**，均加 `/api/v1` 前缀。以下类型名在后面的完整类型定义中展开；自动生成的类型别名以 OpenAPI 内定义为准。回调与 WebSocket 见第8节及 SocketEvent。
 
 | 方法 | 路径 | 身份 | 查询 | 请求体 | data 返回值 |
 | --- | --- | --- | --- | --- | --- |
@@ -450,7 +450,7 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 | `POST` | `/checkins` | 已登录 | `—` | `{practiceSessionId}` | `Checkin` |
 | `GET` | `/me/checkins` | 已登录 | `{month}` | `—` | `{dates, streakDays, checkedInToday}` |
 | `GET` | `/rewards` | 已登录 | `{page, pageSize, submissionId}` | `—` | `Page<RewardEligibility>` |
-| `POST` | `/reward-claims` | 已登录 | `—` | `{ruleId, submissionId, addressId}` | `RewardClaim` |
+| `POST` | `/reward-claims` | 已登录 | `—` | `{ruleId, submissionId, addressId, addressVersion}` | `RewardClaim` |
 | `GET` | `/me/reward-claims` | 已登录 | `PageQuery` | `—` | `Page<RewardClaim>` |
 | `GET` | `/reward-claims/{id}` | 已登录 | `—` | `—` | `RewardClaim` |
 | `PUT` | `/reward-claims/{id}/address` | 已登录 | `—` | `{addressId, version}` | `RewardClaim` |
@@ -478,6 +478,7 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 | `POST` | `/orders` | 已登录 | `—` | `{quoteId, agreements}` | `Order` |
 | `GET` | `/me/orders` | 已登录 | `{page, pageSize, kind, status, refundStatus}` | `—` | `Page<Order>` |
 | `GET` | `/orders/{id}` | 已登录 | `—` | `—` | `Order` |
+| `GET` | `/orders/{id}/shipping-address` | 已登录 | `—` | `—` | `AddressInput` |
 | `POST` | `/orders/{id}/cancel` | 已登录 | `—` | `Reason` | `Order` |
 | `POST` | `/orders/{id}/payments` | 已登录 | `—` | `{platform, wxCode}` | `VirtualPayment` |
 | `GET` | `/payments/{id}` | 已登录 | `—` | `—` | `PaymentState` |
@@ -875,7 +876,7 @@ export interface CoreApi {
   'POST /checkins': B<{ practiceSessionId: T.ID }, T.Checkin>;
   'GET /me/checkins': Q<{ month: string }, { dates: T.DateOnly[]; streakDays: number; checkedInToday: boolean }>;
   'GET /rewards': Q<T.PageQuery & { submissionId?: T.ID }, T.Page<T.RewardEligibility>>;
-  'POST /reward-claims': B<{ ruleId: T.ID; submissionId?: T.ID; addressId?: T.ID }, T.RewardClaim>;
+  'POST /reward-claims': B<{ ruleId: T.ID; submissionId?: T.ID; addressId?: T.ID; addressVersion?: number }, T.RewardClaim>;
   'GET /me/reward-claims': Q<T.PageQuery, T.Page<T.RewardClaim>>;
   'GET /reward-claims/{id}': R<T.RewardClaim>;
   'PUT /reward-claims/{id}/address': B<{ addressId: T.ID; version: number }, T.RewardClaim>;
@@ -903,6 +904,7 @@ export interface CoreApi {
   'POST /orders': B<{ quoteId: T.ID; agreements: T.AgreementRef[] }, T.Order>;
   'GET /me/orders': Q<T.PageQuery & { kind?: T.Order['kind']; status?: T.OrderStatus; refundStatus?: T.RefundStatus }, T.Page<T.Order>>;
   'GET /orders/{id}': R<T.Order>;
+  'GET /orders/{id}/shipping-address': R<T.AddressInput>;
   'POST /orders/{id}/cancel': B<T.Reason, T.Order>;
   'POST /orders/{id}/payments': B<{ platform: T.Platform; wxCode: string }, T.VirtualPayment>;
   'GET /payments/{id}': R<T.PaymentState>;

@@ -24,7 +24,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties={"RECORDING_REWARDS_ENABLED=true",
+@SpringBootTest(properties={"RECORDING_REWARDS_ENABLED=true","PHYSICAL_REWARDS_ENABLED=true",
     "spring.datasource.url=${TEST_DB_URL:jdbc:h2:mem:courses;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1}",
     "spring.datasource.username=${TEST_DB_USERNAME:sa}","spring.datasource.password=${TEST_DB_PASSWORD:}",
     "spring.datasource.driver-class-name=${TEST_DB_DRIVER:org.h2.Driver}",
@@ -649,6 +649,99 @@ class CourseIntegrationTest {
                 assertThat(List.of(results.get(0).get(),results.get(1).get())).containsExactlyInAnyOrder(200,409);
             }
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM recording_reward_claim WHERE rule_id=?",Integer.class,rule)).isOne();
+        } finally {recordingPermissions(false);}
+    }
+
+    private ObjectNode shippingInput() {
+        return json.createObjectNode().put("recipient","测试收件人").put("phone","13800000000").put("detail","测试门牌")
+            .put("provinceCode","310000").put("cityCode","310100").put("districtCode","310101").put("isDefault",false);
+    }
+
+    private String physicalRule(int stock) throws Exception {
+        var input=ruleInput(null).put("kind","physical").put("physicalName","演示奖品").put("stock",stock);
+        return create("reward-rules",input).path("id").asText();
+    }
+
+    private ObjectNode physicalRequest(Recording rec,String rule) throws Exception {
+        String sub=submit(rec);
+        review(sub,"approve",200);
+        var address=http(post("/api/v1/me/addresses").header("Idempotency-Key",id()),rec.token(),shippingInput(),200);
+        return json.createObjectNode().put("ruleId",rule).put("submissionId",sub)
+            .put("addressId",address.path("id").asText()).put("addressVersion",address.path("version").asInt());
+    }
+
+    @Test void physicalClaimFreezesTheConfirmedAddressAndRetriesSurviveDeletion() throws Exception {
+        recordingPermissions(true);
+        try {
+            String rule=physicalRule(2);
+            var body=physicalRequest(recording(uid,user),rule);
+            String address="/api/v1/me/addresses/"+body.path("addressId").asText();
+            var missing=body.deepCopy();
+            missing.remove("addressVersion");
+            http(issue(),user,missing,400);
+            http(issue(),user,body.deepCopy().put("addressId",id()),404);
+            http(issue(),user,body.deepCopy().put("addressVersion",2),409);
+            String other=id();
+            jdbc.update("INSERT INTO app_user(id,nickname,created_at,updated_at,last_login_at) VALUES (?,'练习',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",other);
+            String otherToken=sessions.create(other).accessToken();
+            var foreign=http(post("/api/v1/me/addresses").header("Idempotency-Key",id()),otherToken,shippingInput(),200);
+            http(issue(),user,body.deepCopy().put("addressId",foreign.path("id").asText()),404);
+            String key=id();
+            var claim=http(post("/api/v1/reward-claims").header("Idempotency-Key",key),user,body,200);
+            String orderId=claim.path("orderId").asText();
+            String orderPath="/api/v1/orders/"+orderId;
+            assertThat(claim.path("status").asText()).isEqualTo("processing");
+            var order=http(get(orderPath),user,null,200);
+            assertThat(order.path("totalFen").intValue()).isZero();
+            assertThat(order.path("paidFen").intValue()).isZero();
+            assertThat(order.path("paymentChannel").asText()).isEqualTo("none");
+            assertThat(order.path("status").asText()).isEqualTo("fulfilling");
+            assertThat(order.path("entitlementIds").size()).isZero();
+            http(get(orderPath),otherToken,null,404);
+            http(get(orderPath+"/shipping-address"),otherToken,null,404);
+            var snapshot=shippingInput();
+            assertThat(http(get(orderPath+"/shipping-address"),user,null,200)).isEqualTo(snapshot);
+            http(put(address),user,shippingInput().put("detail","新门牌").put("version",1),200);
+            assertThat(http(get(orderPath+"/shipping-address"),user,null,200)).isEqualTo(snapshot);
+            http(delete(address),user,null,200);
+            assertThat(http(get(orderPath+"/shipping-address"),user,null,200)).isEqualTo(snapshot);
+            assertThat(http(post("/api/v1/reward-claims").header("Idempotency-Key",key),user,body,200)).isEqualTo(claim);
+            assertThat(http(issue(),user,body,200)).isEqualTo(claim);
+            http(issue(),user,body.deepCopy().put("addressVersion",2),409);
+            http(issue(),user,physicalRequest(recording(uid,user),rule),409);
+            String adminPath="/api/v1/admin/orders/"+orderId+"/shipping-address";
+            http(get(adminPath),admin,null,403);
+            jdbc.update("INSERT INTO admin_role_permission VALUES ('role-content-manager','orders:read-address')");
+            try {
+                assertThat(http(get(adminPath),admin,null,200)).isEqualTo(snapshot);
+            } finally {jdbc.update("DELETE FROM admin_role_permission WHERE role_id='role-content-manager' AND permission_code='orders:read-address'");}
+            assertThat(http(get("/api/v1/me/orders").param("kind","reward_physical"),user,null,200).path("total").asLong()).isOne();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM physical_reward_order",Long.class)).isOne();
+            assertThat(jdbc.queryForObject("SELECT issued FROM recording_reward_rule WHERE id=?",Integer.class,rule)).isOne();
+        } finally {recordingPermissions(false);}
+    }
+
+    @Test void concurrentPhysicalClaimsForLastUnitNeverCreateTwoOrders() throws Exception {
+        recordingPermissions(true);
+        try {
+            String rule=physicalRule(1),other=id();
+            jdbc.update("INSERT INTO app_user(id,nickname,created_at,updated_at,last_login_at) VALUES (?,'练习',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",other);
+            var gate=new java.util.concurrent.CyclicBarrier(2);
+            var tasks=new ArrayList<java.util.concurrent.Callable<Integer>>();
+            for (var rec:List.of(recording(uid,user),recording(other,sessions.create(other).accessToken()))) {
+                var body=physicalRequest(rec,rule);
+                tasks.add(()->{
+                    gate.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                    return mvc.perform(issue().header("Authorization","Bearer "+rec.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(body))).andReturn().getResponse().getStatus();
+                });
+            }
+            try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var results=pool.invokeAll(tasks);
+                assertThat(List.of(results.get(0).get(),results.get(1).get())).containsExactlyInAnyOrder(200,409);
+            }
+            assertThat(jdbc.queryForObject("SELECT issued FROM recording_reward_rule WHERE id=?",Integer.class,rule)).isOne();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM physical_reward_order",Integer.class)).isOne();
         } finally {recordingPermissions(false);}
     }
 }

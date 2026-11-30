@@ -23,6 +23,40 @@ async function exerciseRecording(mode, fixture) {
     auth = await call('/auth/wechat/login','POST',{code,agreements})
     const play = expected=>post('/playbacks',{target:{kind:'lesson',id:fixture.lesson},platform:'wechat_windows'},expected)
     const rule = async sub=>(await call('/rewards?submissionId='+sub)).items.find(item=>item.rule.id===fixture.rule)
+    if (mode==='physical') {
+      insist((await rule(fixture.sub)).eligible,'PHYSICAL_ELIGIBILITY')
+      const input={recipient:'联调样本',phone:'13800000000',provinceCode:'310000',cityCode:'310100',
+        districtCode:'310101',detail:'演示原门牌',isDefault:false}
+      const address=await post('/me/addresses',input)
+      const path='/me/addresses/'+address.id
+      let deleted=false
+      try {
+        const body={ruleId:fixture.rule,submissionId:fixture.sub,addressId:address.id,addressVersion:address.version}
+        await post('/reward-claims',{...body,addressVersion:address.version+1},409)
+        const k=key()
+        const [a,b]=await Promise.all([call('/reward-claims','POST',body,k),post('/reward-claims',body)])
+        insist(a.id===b.id && a.orderId===b.orderId && a.status==='processing','PHYSICAL_DUPLICATE')
+        const orderPath='/orders/'+a.orderId
+        const order=await call(orderPath)
+        insist(order.kind==='reward_physical' && order.totalFen===0 && order.paidFen===0 &&
+          order.paymentChannel==='none' && order.status==='fulfilling' && order.item.claimId===a.id,'ZERO_ORDER')
+        const checkSnapshot=async()=>{
+          const snapshot=await call(orderPath+'/shipping-address')
+          insist(Object.keys(input).every(field=>snapshot[field]===input[field]),'FROZEN_ADDRESS')
+        }
+        await call(path,'PUT',{...input,detail:'演示新门牌',version:address.version})
+        await checkSnapshot()
+        await call(path,'DELETE')
+        deleted=true
+        await checkSnapshot()
+        insist((await call('/reward-claims','POST',body,k)).orderId===a.orderId,'PHYSICAL_REPLAY')
+        const orders=await call('/me/orders?kind=reward_physical&pageSize=100')
+        insist(orders.items.filter(o=>o.id===a.orderId).length===1,'ORDER_HISTORY')
+        return {claim:a.id,order:a.orderId}
+      } finally {
+        if (!deleted) await call(path,'DELETE')
+      }
+    }
     if (mode==='claim') {
       const body={ruleId:fixture.rule,submissionId:fixture.sub}
       insist((await rule(fixture.sub)).eligible,'ELIGIBILITY')

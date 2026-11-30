@@ -84,6 +84,7 @@ def main():
                LOCAL_ADMIN_PASSWORD=password, LOCAL_CAPTCHA_TICKET=captcha)
     if args.loopback_rewards:
         env['RECORDING_REWARDS_ENABLED'] = 'true'
+        env['PHYSICAL_REWARDS_ENABLED'] = 'true'
     if args.mobile_project:
         env['ADMIN_ALLOWED_ORIGINS'] = 'http://127.0.0.1:17173'
     java = next((ROOT.parent / '.tools').glob('jdk-*/Contents/Home/bin/java'))
@@ -232,7 +233,7 @@ def main():
                 "INSERT INTO admin_account_role SELECT id,'"+review_role+"' FROM admin_account WHERE username='"+username+"';")
 
         if args.loopback_rewards:
-            sql("INSERT INTO admin_role_permission VALUES ('"+review_role+"','rewards:manage');")
+            sql("INSERT INTO admin_role_permission VALUES ('"+review_role+"','rewards:manage'),('"+review_role+"','orders:read-address');")
             from smoke_recording_rewards import exercise
             exercise(api,upload,check,png(),cloud['FFMPEG_PATH'],report,audio_cleanup,created,evidence)
             api('POST','/admin/auth/logout',{'refreshToken':login['refreshToken']})

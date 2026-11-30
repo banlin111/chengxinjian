@@ -73,7 +73,7 @@ export interface CoreApi {
   'POST /checkins': B<{ practiceSessionId: T.ID }, T.Checkin>;
   'GET /me/checkins': Q<{ month: string }, { dates: T.DateOnly[]; streakDays: number; checkedInToday: boolean }>;
   'GET /rewards': Q<T.PageQuery & { submissionId?: T.ID }, T.Page<T.RewardEligibility>>;
-  'POST /reward-claims': B<{ ruleId: T.ID; submissionId?: T.ID; addressId?: T.ID }, T.RewardClaim>;
+  'POST /reward-claims': B<{ ruleId: T.ID; submissionId?: T.ID; addressId?: T.ID; addressVersion?: number }, T.RewardClaim>;
   'GET /me/reward-claims': Q<T.PageQuery, T.Page<T.RewardClaim>>;
   'GET /reward-claims/{id}': R<T.RewardClaim>;
   'PUT /reward-claims/{id}/address': B<{ addressId: T.ID; version: number }, T.RewardClaim>;
@@ -101,6 +101,7 @@ export interface CoreApi {
   'POST /orders': B<{ quoteId: T.ID; agreements: T.AgreementRef[] }, T.Order>;
   'GET /me/orders': Q<T.PageQuery & { kind?: T.Order['kind']; status?: T.OrderStatus; refundStatus?: T.RefundStatus }, T.Page<T.Order>>;
   'GET /orders/{id}': R<T.Order>;
+  'GET /orders/{id}/shipping-address': R<T.AddressInput>;
   'POST /orders/{id}/cancel': B<T.Reason, T.Order>;
   'POST /orders/{id}/payments': B<{ platform: T.Platform; wxCode: string }, T.VirtualPayment>;
   'GET /payments/{id}': R<T.PaymentState>;

@@ -12005,6 +12005,9 @@
                   },
                   "addressId": {
                     "type": "string"
+                  },
+                  "addressVersion": {
+                    "type": "number"
                   }
                 },
                 "additionalProperties": false,
@@ -16770,6 +16773,170 @@
                     },
                     "data": {
                       "$ref": "#/components/schemas/Order"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "serverTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "业务错误，详见 README 错误码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/orders/{id}/shipping-address": {
+      "get": {
+        "operationId": "GET_orders_id_shipping_address",
+        "summary": "GET /orders/{id}/shipping-address",
+        "tags": [
+          "orders"
+        ],
+        "security": [
+          {
+            "userBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功；异步任务需查询 Job 状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId",
+                    "serverTime"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AddressInput"
                     },
                     "requestId": {
                       "type": "string"
@@ -48161,6 +48328,48 @@
           "total"
         ]
       },
+      "AddressInput": {
+        "type": "object",
+        "properties": {
+          "recipient": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "phone": {
+            "pattern": "^1[3-9][0-9]{9}$",
+            "type": "string"
+          },
+          "provinceCode": {
+            "pattern": "^[0-9]{6}$",
+            "type": "string"
+          },
+          "cityCode": {
+            "pattern": "^[0-9]{6}$",
+            "type": "string"
+          },
+          "districtCode": {
+            "pattern": "^[0-9]{6}$",
+            "type": "string"
+          },
+          "detail": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "cityCode",
+          "detail",
+          "districtCode",
+          "isDefault",
+          "phone",
+          "provinceCode",
+          "recipient"
+        ]
+      },
       "Reason": {
         "type": "object",
         "properties": {
@@ -48477,48 +48686,6 @@
           "recipient",
           "updatedAt",
           "version"
-        ]
-      },
-      "AddressInput": {
-        "type": "object",
-        "properties": {
-          "recipient": {
-            "maxLength": 64,
-            "type": "string"
-          },
-          "phone": {
-            "pattern": "^1[3-9][0-9]{9}$",
-            "type": "string"
-          },
-          "provinceCode": {
-            "pattern": "^[0-9]{6}$",
-            "type": "string"
-          },
-          "cityCode": {
-            "pattern": "^[0-9]{6}$",
-            "type": "string"
-          },
-          "districtCode": {
-            "pattern": "^[0-9]{6}$",
-            "type": "string"
-          },
-          "detail": {
-            "maxLength": 256,
-            "type": "string"
-          },
-          "isDefault": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "cityCode",
-          "detail",
-          "districtCode",
-          "isDefault",
-          "phone",
-          "provinceCode",
-          "recipient"
         ]
       },
       "AdminLogin": {

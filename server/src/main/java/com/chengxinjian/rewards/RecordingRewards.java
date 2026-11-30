@@ -5,6 +5,7 @@ import com.chengxinjian.catalog.CategoryModels.Page;
 import com.chengxinjian.common.*;
 import com.chengxinjian.user.UserPrincipal;
 import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.sql.*;
@@ -23,7 +24,8 @@ import static com.chengxinjian.rewards.RewardQueries.*;
 @Validated
 @Transactional(isolation=Isolation.READ_COMMITTED)
 public class RecordingRewards {
-    record Request(@NotBlank @Size(max=36) String ruleId,@NotBlank @Size(max=36) String submissionId,@Null String addressId) {}
+    record Request(@NotBlank @Size(max=36) String ruleId,@NotBlank @Size(max=36) String submissionId,@Size(max=36) String addressId,
+                   @JsonInclude(JsonInclude.Include.NON_NULL) @Positive Integer addressVersion) {}
     record Eligibility(RecordingRules.Rule rule,boolean eligible,int progressDays,String reason,String claimId) {}
     record Claim(String id,int version,Instant createdAt,Instant updatedAt,String ruleId,int ruleVersion,String submissionId,
                  String kind,String status,String orderId,String shipmentId,String addressId,String rejectionReason) {}
@@ -38,8 +40,9 @@ public class RecordingRewards {
     }
     private Claim claimRow(ResultSet r,int n) throws SQLException {
         var time=r.getTimestamp("created_at").toInstant();
+        boolean physical=r.getString("course_id")==null;
         return new Claim(r.getString("id"),1,time,time,r.getString("rule_id"),r.getInt("rule_version"),r.getString("submission_id"),
-            "course","issued",null,null,null,null);
+            physical?"physical":"course",physical?"processing":"issued",physical?r.getString("id"):null,null,r.getString("address_id"),null);
     }
     private Evidence evidence(String actor,String id) {
         return jdbc.query("SELECT id,session_id,status,updated_at FROM practice_submission WHERE user_id=? AND id=?",
@@ -47,12 +50,14 @@ public class RecordingRewards {
             .stream().findFirst().orElseThrow(BusinessException::notFound);
     }
     private Eligibility eligibility(String actor,RecordingRules.Rule rule,Evidence selected) {
-        var args=new ArrayList<Object>(List.of(actor,rule.courseId()));
+        var args=new ArrayList<Object>(Arrays.asList(actor,rule.courseId()));
         String used="SELECT id FROM recording_reward_claim WHERE user_id=? AND (course_id=?";
-        if (selected!=null) {used+=" OR submission_id=?";args.add(selected.id());}
+        if (selected!=null) {used+=" OR submission_id=? OR (rule_id=? AND session_id=?)";args.addAll(List.of(selected.id(),rule.id(),selected.sessionId()));}
         var existing=jdbc.queryForList(used+") ORDER BY created_at,id LIMIT 1",String.class,args.toArray());
-        if (!existing.isEmpty()) return new Eligibility(rule,false,0,"课程或录制已领奖",existing.getFirst());
+        if (!existing.isEmpty()) return new Eligibility(rule,false,0,"该课程或练习已领奖",existing.getFirst());
         var now=Timestamp.from(clock.instant());
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM recording_reward_claim WHERE user_id=? AND rule_id=?",Long.class,actor,rule.id())>=rule.perUserLimit())
+            return new Eligibility(rule,false,0,"已达个人领取上限",null);
         var owned=jdbc.queryForList("""
             SELECT id FROM entitlement_grant WHERE user_id=? AND course_id=? AND revoked_at IS NULL
             AND starts_at<=? AND (expires_at IS NULL OR expires_at>?) LIMIT 1
@@ -67,15 +72,15 @@ public class RecordingRewards {
         } else {
             String available="""
                 SELECT s.id FROM practice_submission s WHERE s.user_id=? AND s.status='approved' AND s.updated_at>=?
-                AND NOT EXISTS (SELECT 1 FROM recording_reward_claim c WHERE c.submission_id=s.id)
+                AND NOT EXISTS (SELECT 1 FROM recording_reward_claim c WHERE c.submission_id=s.id OR (c.rule_id=? AND c.session_id=s.session_id))
                 """;
-            var params=new ArrayList<Object>(List.of(actor,Timestamp.from(rule.startAt())));
+            var params=new ArrayList<Object>(List.of(actor,Timestamp.from(rule.startAt()),rule.id()));
             if (rule.endAt()!=null) {available+=" AND s.updated_at<?";params.add(Timestamp.from(rule.endAt()));}
             if (jdbc.queryForList(available+" LIMIT 1",String.class,params.toArray()).isEmpty()) reason="尚无活动期间通过且可领奖的录制";
         }
         return new Eligibility(rule,reason==null,0,reason,null);
     }
-    private static final String AVAILABLE=RecordingRules.VISIBLE+" AND r.starts_at<=? AND (r.ends_at IS NULL OR r.ends_at>?)";
+    private String available() {return rules.visible()+" AND r.starts_at<=? AND (r.ends_at IS NULL OR r.ends_at>?)";}
     @GetMapping("/rewards")
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     ApiResponse<Page<Eligibility>> rewards(@AuthenticationPrincipal UserPrincipal user,@RequestParam(required=false) @Size(max=36) String submissionId,
@@ -83,7 +88,7 @@ public class RecordingRewards {
         Evidence selected=submissionId==null?null:evidence(user.id(),submissionId);
         if (!rules.enabled()) return ApiResponse.ok(new Page<>(List.of(),page,pageSize,0));
         var now=Timestamp.from(clock.instant());
-        return ApiResponse.ok(page(jdbc,"FROM recording_reward_rule r WHERE "+AVAILABLE,List.of(now,now),
+        return ApiResponse.ok(page(jdbc,"FROM recording_reward_rule r WHERE "+available(),List.of(now,now),
             (r,n)->eligibility(user.id(),rules.rule(r,n),selected),page,pageSize));
     }
     @PostMapping("/reward-claims")
@@ -92,23 +97,47 @@ public class RecordingRewards {
         return ApiResponse.ok(snapshots.user(actor,"POST /reward-claims",key,body,()->{
             Evidence selected=evidence(actor,body.submissionId());
             var previous=jdbc.query("SELECT * FROM recording_reward_claim WHERE user_id=? AND submission_id=? AND rule_id=?",this::claimRow,actor,selected.id(),body.ruleId());
-            if (!previous.isEmpty()) return json.valueToTree(previous.getFirst());
+            if (!previous.isEmpty()) {
+                Claim claim=previous.getFirst();
+                Integer confirmed=jdbc.queryForObject("SELECT address_version FROM recording_reward_claim WHERE id=?",Integer.class,claim.id());
+                if (!Objects.equals(claim.addressId(),body.addressId()) || !Objects.equals(confirmed,body.addressVersion()))
+                    throw conflict("CLAIM_ALREADY_EXISTS","该奖励已领取，请查看原领取单");
+                return json.valueToTree(claim);
+            }
             if (!rules.enabled()) throw conflict("REWARDS_DISABLED","录制奖励尚未启用");
             // Serialize stock and rule changes across different recipients before evaluating the current policy.
             if (jdbc.queryForList("SELECT id FROM recording_reward_rule WHERE id=? FOR UPDATE",String.class,body.ruleId()).isEmpty())
                 throw BusinessException.notFound();
             var now=Timestamp.from(clock.instant());
-            var rule=jdbc.query("SELECT r.* FROM recording_reward_rule r WHERE r.id=? AND "+AVAILABLE,rules::rule,body.ruleId(),now,now)
+            var rule=jdbc.query("SELECT r.* FROM recording_reward_rule r WHERE r.id=? AND "+available(),rules::rule,body.ruleId(),now,now)
                 .stream().findFirst().orElseThrow(()->conflict("REWARD_UNAVAILABLE","该奖励当前不可领取"));
             Eligibility check=eligibility(actor,rule,selected);
             if (!check.eligible()) throw conflict("REWARD_INELIGIBLE",check.reason());
-            String id=UUID.randomUUID().toString(),grant=UUID.randomUUID().toString();
-            jdbc.update("INSERT INTO entitlement_grant(id,user_id,kind,target_id,course_id,source,source_id,starts_at) VALUES (?,?,'course',?,?,'reward',?,?)",
-                grant,actor,rule.courseId(),rule.courseId(),id,now);
+            String id=UUID.randomUUID().toString();
+            String grant=null;
+            boolean physical="physical".equals(rule.kind());
+            if (physical) {
+                if (body.addressId()==null || body.addressId().isBlank() || body.addressVersion()==null)
+                    throw BusinessException.invalid("请确认收件地址并提交地址版本");
+                Integer version=jdbc.queryForList("SELECT version FROM user_shipping_address WHERE user_id=? AND id=?",
+                    Integer.class,actor,body.addressId()).stream().findFirst().orElseThrow(BusinessException::notFound);
+                if (!version.equals(body.addressVersion())) throw conflict("VERSION_CONFLICT","收件地址已变更，请重新确认");
+            } else {
+                if (body.addressId()!=null || body.addressVersion()!=null) throw BusinessException.invalid("课程奖励无需收件地址");
+                grant=UUID.randomUUID().toString();
+                jdbc.update("INSERT INTO entitlement_grant(id,user_id,kind,target_id,course_id,source,source_id,starts_at) VALUES (?,?,'course',?,?,'reward',?,?)",
+                    grant,actor,rule.courseId(),rule.courseId(),id,now);
+            }
             jdbc.update("""
-                INSERT INTO recording_reward_claim(id,user_id,rule_id,rule_version,submission_id,session_id,course_id,entitlement_id,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?)
-                """,id,actor,rule.id(),rule.version(),selected.id(),selected.sessionId(),rule.courseId(),grant,now);
+                INSERT INTO recording_reward_claim(id,user_id,rule_id,rule_version,submission_id,session_id,course_id,entitlement_id,address_id,address_version,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                """,id,actor,rule.id(),rule.version(),selected.id(),selected.sessionId(),rule.courseId(),grant,body.addressId(),body.addressVersion(),now);
+            if (physical && jdbc.update("""
+                INSERT INTO physical_reward_order(id,user_id,title,recipient,phone,province_code,city_code,district_code,detail,was_default,created_at)
+                SELECT ?,user_id,?,recipient,phone,province_code,city_code,district_code,detail,CASE WHEN default_slot=1 THEN TRUE ELSE FALSE END,?
+                FROM user_shipping_address WHERE user_id=? AND id=? AND version=?
+                """,id,rule.physicalName(),now,actor,body.addressId(),body.addressVersion())!=1)
+                throw conflict("VERSION_CONFLICT","收件地址已变更，请重新确认");
             if (jdbc.update("UPDATE recording_reward_rule SET issued=issued+1 WHERE id=? AND (stock IS NULL OR issued<stock)",rule.id())!=1)
                 throw conflict("REWARD_UNAVAILABLE","库存不足");
             return json.valueToTree(lookup(actor,id));
@@ -134,7 +163,9 @@ public class RecordingRewards {
         var args=new ArrayList<Object>();
         String from="FROM recording_reward_claim r WHERE 1=1";
         if (userId!=null) {from+=" AND r.user_id=?";args.add(userId);}
-        if (status!=null && !"issued".equals(status)) from+=" AND 1=0";
+        if ("issued".equals(status)) from+=" AND r.course_id IS NOT NULL";
+        else if ("processing".equals(status)) from+=" AND r.course_id IS NULL";
+        else if (status!=null) from+=" AND 1=0";
         return ApiResponse.ok(page(jdbc,from,args,this::claimRow,page,pageSize));
     }
 }

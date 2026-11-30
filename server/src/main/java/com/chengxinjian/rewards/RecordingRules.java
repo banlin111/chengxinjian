@@ -25,7 +25,7 @@ import static com.chengxinjian.rewards.RewardQueries.*;
 @Transactional(isolation=Isolation.READ_COMMITTED)
 public class RecordingRules {
     record Input(@NotBlank @Size(max=200) String name,@NotNull @Pattern(regexp="submission") String trigger,Integer requiredDays,
-                 @NotNull @Pattern(regexp="course") String kind,@NotBlank @Size(max=36) String courseId,String physicalName,
+                 @NotNull @Pattern(regexp="course|physical") String kind,@Size(max=36) String courseId,@Size(max=200) String physicalName,
                  @NotBlank @Size(max=36) String coverAssetId,@PositiveOrZero Integer stock,@NotNull Instant startAt,Instant endAt,
                  @NotNull @Positive Integer perUserLimit,@NotNull Boolean requiresReview,@NotNull @Pattern(regexp=CategoryModels.STATUS) String status,
                  @Positive Integer version) {}
@@ -33,15 +33,22 @@ public class RecordingRules {
                 String kind,String courseId,String physicalName,String coverUrl,Integer stockRemaining,Instant startAt,Instant endAt,
                 int perUserLimit,boolean requiresReview,String status) {}
     static final String VALID_COVER="SELECT id FROM media_asset WHERE purpose='cover' AND owner_admin_id IS NOT NULL AND status='ready' AND review_status='approved' AND public_url IS NOT NULL";
-    static final String VISIBLE="r.status='published' AND r.cover_asset_id IN ("+VALID_COVER+") AND r.course_id IN ("+CourseCatalog.visibleCourseIds()+")";
+    String visible() {
+        String target="r.course_id IN ("+CourseCatalog.visibleCourseIds()+")";
+        if (physicalEnabled) target+=" OR r.course_id IS NULL";
+        return "r.status='published' AND r.cover_asset_id IN ("+VALID_COVER+") AND ("+target+")";
+    }
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final CreateSnapshot snapshots;
     private final AuditService audit;
     private final Clock clock;
     private final boolean enabled;
+    private final boolean physicalEnabled;
     RecordingRules(JdbcTemplate jdbc,ObjectMapper json,CreateSnapshot snapshots,AuditService audit,Clock clock,
-                   @Value("${RECORDING_REWARDS_ENABLED:false}") boolean enabled) {
+                   @Value("${RECORDING_REWARDS_ENABLED:false}") boolean enabled,
+                   @Value("${PHYSICAL_REWARDS_ENABLED:false}") boolean physicalEnabled) {
+        this.physicalEnabled=physicalEnabled;
         this.jdbc=jdbc;this.json=json;this.snapshots=snapshots;this.audit=audit;this.clock=clock;this.enabled=enabled;
     }
     boolean enabled() {return enabled;}
@@ -50,7 +57,7 @@ public class RecordingRules {
         Timestamp end=r.getTimestamp("ends_at");
         Integer stock=r.getObject("stock",Integer.class);
         return new Rule(r.getString("id"),r.getInt("version"),r.getTimestamp("created_at").toInstant(),r.getTimestamp("updated_at").toInstant(),
-            r.getString("name"),"submission",null,"course",r.getString("course_id"),null,Objects.toString(cover.getFirst(),""),
+            r.getString("name"),"submission",null,r.getString("course_id")==null?"physical":"course",r.getString("course_id"),r.getString("physical_name"),Objects.toString(cover.getFirst(),""),
             stock==null?null:stock-r.getInt("issued"),r.getTimestamp("starts_at").toInstant(),end==null?null:end.toInstant(),
             r.getInt("per_user_limit"),true,r.getString("status"));
     }
@@ -93,37 +100,41 @@ public class RecordingRules {
         global(admin);return ApiResponse.ok(save(admin,id,body));
     }
     private ObjectNode save(AdminPrincipal admin,String id,Input b) {
-        if (b.requiredDays()!=null || b.physicalName()!=null || !b.requiresReview() || b.endAt()!=null && !b.endAt().isAfter(b.startAt()))
-            throw BusinessException.invalid("录制课程奖必须人工审核，且有效期正确");
+        boolean physical="physical".equals(b.kind());
+        if (physical ? b.courseId()!=null || b.physicalName()==null || b.physicalName().isBlank()
+                     : b.physicalName()!=null || b.courseId()==null || b.courseId().isBlank())
+            throw BusinessException.invalid("请按奖励类型填写课程或实物名称");
+        if (b.requiredDays()!=null || !b.requiresReview() || b.endAt()!=null && !b.endAt().isAfter(b.startAt()))
+            throw BusinessException.invalid("录制奖励必须人工审核，且有效期正确");
         for (Instant date:new Instant[]{b.startAt(),b.endAt()}) {
             if(date!=null && (date.isBefore(Instant.parse("1000-01-01T00:00:00Z")) || date.isAfter(Instant.parse("9999-12-31T23:59:59Z"))))
                 throw BusinessException.invalid("规则时间超出范围");
         }
-        if ("published".equals(b.status()) && !enabled) throw conflict("REWARDS_DISABLED","录制奖励尚未获准启用");
+        if ("published".equals(b.status()) && (!enabled || physical && !physicalEnabled)) throw conflict("REWARDS_DISABLED","录制奖励尚未获准启用");
         boolean create=id==null;
         if (!create) {
             var old=get(id,true);
             if (b.version()==null || b.version()!=old.path("version").asInt()) throw conflict("VERSION_CONFLICT","规则版本已变更");
             int issued=jdbc.queryForObject("SELECT issued FROM recording_reward_rule WHERE id=?",Integer.class,id);
-            if (issued>0 && !old.path("courseId").asText().equals(b.courseId()) || b.stock()!=null && b.stock()<issued)
-                throw conflict("REWARD_RULE_IN_USE","已发放的课程与库存不能被覆盖");
+            if (issued>0 && (!Objects.equals(old.path("courseId").textValue(),b.courseId()) || !Objects.equals(old.path("physicalName").textValue(),b.physicalName())) || b.stock()!=null && b.stock()<issued)
+                throw conflict("REWARD_RULE_IN_USE","已发放的奖品与已占用库存不能被覆盖");
         }
-        if (jdbc.queryForList("SELECT id FROM content_course WHERE id=?",String.class,b.courseId()).isEmpty()
+        if (!physical && jdbc.queryForList("SELECT id FROM content_course WHERE id=?",String.class,b.courseId()).isEmpty()
                 || jdbc.queryForList(VALID_COVER+" AND id=?",String.class,b.coverAssetId()).isEmpty()) throw BusinessException.notFound();
-        if ("published".equals(b.status()) && jdbc.queryForList(CourseCatalog.visibleCourseIds()+" AND c.id=?",String.class,b.courseId()).isEmpty())
+        if (!physical && "published".equals(b.status()) && jdbc.queryForList(CourseCatalog.visibleCourseIds()+" AND c.id=?",String.class,b.courseId()).isEmpty())
             throw conflict("COURSE_UNAVAILABLE","请先发布奖励课程");
         var now=Timestamp.from(clock.instant());
         var start=Timestamp.from(b.startAt());var end=b.endAt()==null?null:Timestamp.from(b.endAt());
         if (create) {
             id=UUID.randomUUID().toString();
             jdbc.update("""
-                INSERT INTO recording_reward_rule(id,name,course_id,cover_asset_id,stock,starts_at,ends_at,per_user_limit,status,version,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,1,?,?)
-                """,id,b.name(),b.courseId(),b.coverAssetId(),b.stock(),start,end,b.perUserLimit(),b.status(),now,now);
+                INSERT INTO recording_reward_rule(id,name,course_id,physical_name,cover_asset_id,stock,starts_at,ends_at,per_user_limit,status,version,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?)
+                """,id,b.name(),b.courseId(),b.physicalName(),b.coverAssetId(),b.stock(),start,end,b.perUserLimit(),b.status(),now,now);
         } else jdbc.update("""
-            UPDATE recording_reward_rule SET name=?,course_id=?,cover_asset_id=?,stock=?,starts_at=?,ends_at=?,per_user_limit=?,status=?,
+            UPDATE recording_reward_rule SET name=?,course_id=?,physical_name=?,cover_asset_id=?,stock=?,starts_at=?,ends_at=?,per_user_limit=?,status=?,
                 version=version+1,updated_at=? WHERE id=?
-            """,b.name(),b.courseId(),b.coverAssetId(),b.stock(),start,end,b.perUserLimit(),b.status(),now,id);
+            """,b.name(),b.courseId(),b.physicalName(),b.coverAssetId(),b.stock(),start,end,b.perUserLimit(),b.status(),now,id);
         audit.record(admin.id(),"recording-rule."+b.status(),id,null);
         return get(id,false);
     }
