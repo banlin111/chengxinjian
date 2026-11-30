@@ -6,7 +6,9 @@ import com.chengxinjian.common.*;
 import com.chengxinjian.user.UserPrincipal;
 import jakarta.validation.constraints.*;
 import java.sql.*;
-import java.time.Instant;
+import java.time.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.transaction.annotation.Isolation;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,19 +29,47 @@ public class PhysicalOrders {
     private final JdbcTemplate jdbc;
     private final AuditService audit;
 
-    PhysicalOrders(JdbcTemplate jdbc,AuditService audit) {this.jdbc=jdbc;this.audit=audit;}
+    private static final String ORDERS=FulfillmentState.withShipment("physical_reward_order");
+    private final Clock clock;
+    private final CreateSnapshot snapshots;
+    private final ObjectMapper json;
+
+    PhysicalOrders(JdbcTemplate jdbc,AuditService audit,Clock clock,CreateSnapshot snapshots,ObjectMapper json) {
+        this.jdbc=jdbc;this.audit=audit;this.clock=clock;this.snapshots=snapshots;this.json=json;
+    }
 
     private Order row(ResultSet r,int n) throws SQLException {
         String id=r.getString("id");
         Instant time=r.getTimestamp("created_at").toInstant();
-        return new Order(id,1,time,time,id,"reward_physical",r.getString("title"),r.getInt("total_fen"),r.getInt("paid_fen"),
-            "CNY","fulfilling","none","none",null,null,null,new Item("reward",id),List.of(),null,List.of());
+        var state=FulfillmentState.read(r);
+        return new Order(id,state.version(),time,state.updated(),id,"reward_physical",r.getString("title"),r.getInt("total_fen"),r.getInt("paid_fen"),
+            "CNY",state.received()?"completed":"fulfilling","none","none",null,null,null,new Item("reward",id),List.of(),state.shipmentId(),state.actions());
     }
 
     @GetMapping("/orders/{id}")
     ApiResponse<Order> one(@AuthenticationPrincipal UserPrincipal user,@PathVariable String id) {
-        return ApiResponse.ok(jdbc.query("SELECT * FROM physical_reward_order WHERE id=? AND user_id=?",this::row,id,user.id())
-            .stream().findFirst().orElseThrow(BusinessException::notFound));
+        return ApiResponse.ok(lookup(id,user.id()));
+    }
+
+    private Order lookup(String id,String user) {
+        return jdbc.query("SELECT r.*"+ORDERS+"WHERE r.id=? AND r.user_id=?",this::row,id,user)
+            .stream().findFirst().orElseThrow(BusinessException::notFound);
+    }
+
+    @PostMapping("/orders/{id}/confirm-receipt")
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    ApiResponse<Order> receive(@AuthenticationPrincipal UserPrincipal user,@PathVariable @Size(max=36) String id,
+                                @RequestHeader("Idempotency-Key") String key) {
+        snapshots.user(user.id(),"POST /orders/"+id+"/confirm-receipt",key,id,()->{
+            if (jdbc.queryForList("SELECT id FROM physical_reward_order WHERE id=? AND user_id=? FOR UPDATE",String.class,id,user.id()).isEmpty())
+                throw BusinessException.notFound();
+            var order=lookup(id,user.id());
+            if (order.shipmentId()==null) throw RewardQueries.conflict("ORDER_NOT_SHIPPED","订单尚未登记发货");
+            var now=Timestamp.from(clock.instant());
+            jdbc.update("UPDATE physical_reward_shipment SET received_at=?,updated_at=?,version=version+1 WHERE order_id=? AND received_at IS NULL",now,now,id);
+            return json.createObjectNode().put("id",id);
+        });
+        return ApiResponse.ok(lookup(id,user.id()));
     }
 
     @GetMapping("/me/orders")
@@ -48,9 +78,12 @@ public class PhysicalOrders {
             @RequestParam(required=false) @Pattern(regexp="pending_payment|paid|fulfilling|completed|cancelled|closed") String status,
             @RequestParam(required=false) @Pattern(regexp="none|requested|approved|processing|succeeded|rejected|failed|external_pending") String refundStatus,
             @RequestParam(defaultValue="1") @Min(1) int page,@RequestParam(defaultValue="20") @Min(1) @Max(100) int pageSize) {
-        if (kind!=null && !"reward_physical".equals(kind) || status!=null && !"fulfilling".equals(status) || refundStatus!=null && !"none".equals(refundStatus))
+        if (kind!=null && !"reward_physical".equals(kind) || status!=null && !"fulfilling".equals(status) && !"completed".equals(status) || refundStatus!=null && !"none".equals(refundStatus))
             return ApiResponse.ok(new Page<>(List.of(),page,pageSize,0));
-        return ApiResponse.ok(RewardQueries.page(jdbc,"FROM physical_reward_order r WHERE r.user_id=?",List.of(user.id()),this::row,page,pageSize));
+        String from=ORDERS+"WHERE r.user_id=?";
+        if ("completed".equals(status)) from+=" AND r.received_at IS NOT NULL";
+        if ("fulfilling".equals(status)) from+=" AND r.received_at IS NULL";
+        return ApiResponse.ok(RewardQueries.page(jdbc,from,List.of(user.id()),this::row,page,pageSize));
     }
 
     private Address snapshot(String where,String... args) {

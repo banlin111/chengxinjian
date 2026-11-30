@@ -38,11 +38,13 @@ public class RecordingRewards {
     RecordingRewards(JdbcTemplate jdbc,RecordingRules rules,Clock clock,CreateSnapshot snapshots,ObjectMapper json) {
         this.jdbc=jdbc;this.rules=rules;this.clock=clock;this.snapshots=snapshots;this.json=json;
     }
+    private static final String CLAIMS=FulfillmentState.withShipment("recording_reward_claim");
     private Claim claimRow(ResultSet r,int n) throws SQLException {
         var time=r.getTimestamp("created_at").toInstant();
         boolean physical=r.getString("course_id")==null;
-        return new Claim(r.getString("id"),1,time,time,r.getString("rule_id"),r.getInt("rule_version"),r.getString("submission_id"),
-            physical?"physical":"course",physical?"processing":"issued",physical?r.getString("id"):null,null,r.getString("address_id"),null);
+        var state=FulfillmentState.read(r);
+        return new Claim(r.getString("id"),state.version(),time,state.updated(),r.getString("rule_id"),r.getInt("rule_version"),r.getString("submission_id"),
+            physical?"physical":"course",physical?state.claimStatus():"issued",physical?r.getString("id"):null,state.shipmentId(),r.getString("address_id"),null);
     }
     private Evidence evidence(String actor,String id) {
         return jdbc.query("SELECT id,session_id,status,updated_at FROM practice_submission WHERE user_id=? AND id=?",
@@ -96,7 +98,7 @@ public class RecordingRewards {
         String actor=user.id();
         return ApiResponse.ok(snapshots.user(actor,"POST /reward-claims",key,body,()->{
             Evidence selected=evidence(actor,body.submissionId());
-            var previous=jdbc.query("SELECT * FROM recording_reward_claim WHERE user_id=? AND submission_id=? AND rule_id=?",this::claimRow,actor,selected.id(),body.ruleId());
+            var previous=jdbc.query("SELECT r.*"+CLAIMS+"WHERE user_id=? AND submission_id=? AND rule_id=?",this::claimRow,actor,selected.id(),body.ruleId());
             if (!previous.isEmpty()) {
                 Claim claim=previous.getFirst();
                 Integer confirmed=jdbc.queryForObject("SELECT address_version FROM recording_reward_claim WHERE id=?",Integer.class,claim.id());
@@ -144,7 +146,7 @@ public class RecordingRewards {
         }));
     }
     private Claim lookup(String actor,String id) {
-        return jdbc.query("SELECT * FROM recording_reward_claim WHERE user_id=? AND id=?",this::claimRow,actor,id)
+        return jdbc.query("SELECT r.*"+CLAIMS+"WHERE user_id=? AND id=?",this::claimRow,actor,id)
             .stream().findFirst().orElseThrow(BusinessException::notFound);
     }
     @GetMapping("/reward-claims/{id}")
@@ -152,7 +154,7 @@ public class RecordingRewards {
     @GetMapping("/me/reward-claims")
     ApiResponse<Page<Claim>> mine(@AuthenticationPrincipal UserPrincipal user,@RequestParam(defaultValue="1") @Min(1) int page,
             @RequestParam(defaultValue="20") @Min(1) @Max(100) int pageSize) {
-        return ApiResponse.ok(page(jdbc,"FROM recording_reward_claim r WHERE r.user_id=?",List.of(user.id()),this::claimRow,page,pageSize));
+        return ApiResponse.ok(page(jdbc,CLAIMS+"WHERE r.user_id=?",List.of(user.id()),this::claimRow,page,pageSize));
     }
     @GetMapping("/admin/reward-claims")
     @PreAuthorize("hasAuthority('rewards:manage')")
@@ -161,10 +163,12 @@ public class RecordingRewards {
             @RequestParam(defaultValue="1") @Min(1) int page,@RequestParam(defaultValue="20") @Min(1) @Max(100) int pageSize) {
         global(admin);
         var args=new ArrayList<Object>();
-        String from="FROM recording_reward_claim r WHERE 1=1";
+        String from=CLAIMS+"WHERE 1=1";
         if (userId!=null) {from+=" AND r.user_id=?";args.add(userId);}
         if ("issued".equals(status)) from+=" AND r.course_id IS NOT NULL";
-        else if ("processing".equals(status)) from+=" AND r.course_id IS NULL";
+        else if ("processing".equals(status)) from+=" AND r.course_id IS NULL AND r.shipment_id IS NULL";
+        else if ("shipped".equals(status)) from+=" AND r.shipment_id IS NOT NULL AND r.received_at IS NULL";
+        else if ("completed".equals(status)) from+=" AND r.received_at IS NOT NULL";
         else if (status!=null) from+=" AND 1=0";
         return ApiResponse.ok(page(jdbc,from,args,this::claimRow,page,pageSize));
     }

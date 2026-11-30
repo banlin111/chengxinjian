@@ -170,8 +170,9 @@ export interface CoreApi {
   'GET /admin/orders': Q<T.FinanceQuery, T.Page<T.Order>>;
   'GET /admin/orders/{id}': R<T.Order>;
   'GET /admin/orders/{id}/shipping-address': R<T.AddressInput>;
-  'POST /admin/orders/{id}/shipments': B<{ carrierCode: string; trackingNo: string; reason: string }, T.Shipment>;
-  'PUT /admin/shipments/{id}': B<T.VersionReason & { carrierCode: string; trackingNo: string }, T.Shipment>;
+  'GET /admin/orders/{id}/shipment': R<T.Shipment>;
+  'POST /admin/orders/{id}/shipments': B<{ carrierCode: string; carrierName?: string; trackingNo: string; reason: string }, T.Shipment>;
+  'PUT /admin/shipments/{id}': B<T.VersionReason & { carrierCode: string; carrierName?: string; trackingNo: string }, T.Shipment>;
   'GET /admin/refunds': Q<T.PageQuery & { status?: T.Refund['status']; from?: T.DateOnly; to?: T.DateOnly }, T.Page<T.Refund>>;
   'POST /admin/refunds/{id}/review': B<T.ReviewDecision, T.Refund>;
   'POST /admin/refunds/{id}/retry': B<T.Reason, T.Refund>;

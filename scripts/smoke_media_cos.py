@@ -233,7 +233,7 @@ def main():
                 "INSERT INTO admin_account_role SELECT id,'"+review_role+"' FROM admin_account WHERE username='"+username+"';")
 
         if args.loopback_rewards:
-            sql("INSERT INTO admin_role_permission VALUES ('"+review_role+"','rewards:manage'),('"+review_role+"','orders:read-address');")
+            sql("INSERT INTO admin_role_permission VALUES ('"+review_role+"','rewards:manage'),('"+review_role+"','orders:read-address'),('"+review_role+"','orders:ship');")
             from smoke_recording_rewards import exercise
             exercise(api,upload,check,png(),cloud['FFMPEG_PATH'],report,audio_cleanup,created,evidence)
             api('POST','/admin/auth/logout',{'refreshToken':login['refreshToken']})

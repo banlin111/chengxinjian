@@ -380,7 +380,7 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 
 ### 11.1 HTTP 接口索引
 
-共 **233 个方法/路径组合**，均加 `/api/v1` 前缀。以下类型名在后面的完整类型定义中展开；自动生成的类型别名以 OpenAPI 内定义为准。回调与 WebSocket 见第8节及 SocketEvent。
+共 **234 个方法/路径组合**，均加 `/api/v1` 前缀。以下类型名在后面的完整类型定义中展开；自动生成的类型别名以 OpenAPI 内定义为准。回调与 WebSocket 见第8节及 SocketEvent。
 
 | 方法 | 路径 | 身份 | 查询 | 请求体 | data 返回值 |
 | --- | --- | --- | --- | --- | --- |
@@ -546,8 +546,9 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 | `GET` | `/admin/orders` | 后台权限 | `FinanceQuery` | `—` | `Page<Order>` |
 | `GET` | `/admin/orders/{id}` | 后台权限 | `—` | `—` | `Order` |
 | `GET` | `/admin/orders/{id}/shipping-address` | 后台权限 | `—` | `—` | `AddressInput` |
-| `POST` | `/admin/orders/{id}/shipments` | 后台权限 | `—` | `{carrierCode, trackingNo, reason}` | `Shipment` |
-| `PUT` | `/admin/shipments/{id}` | 后台权限 | `—` | `{version, reason, carrierCode, trackingNo}` | `Shipment` |
+| `GET` | `/admin/orders/{id}/shipment` | 后台权限 | `—` | `—` | `Shipment` |
+| `POST` | `/admin/orders/{id}/shipments` | 后台权限 | `—` | `{carrierCode, carrierName, trackingNo, reason}` | `Shipment` |
+| `PUT` | `/admin/shipments/{id}` | 后台权限 | `—` | `{version, reason, carrierCode, carrierName, trackingNo}` | `Shipment` |
 | `GET` | `/admin/refunds` | 后台权限 | `{page, pageSize, status, from, to}` | `—` | `Page<Refund>` |
 | `POST` | `/admin/refunds/{id}/review` | 后台权限 | `—` | `ReviewDecision` | `Refund` |
 | `POST` | `/admin/refunds/{id}/retry` | 后台权限 | `—` | `Reason` | `Refund` |
@@ -973,8 +974,9 @@ export interface CoreApi {
   'GET /admin/orders': Q<T.FinanceQuery, T.Page<T.Order>>;
   'GET /admin/orders/{id}': R<T.Order>;
   'GET /admin/orders/{id}/shipping-address': R<T.AddressInput>;
-  'POST /admin/orders/{id}/shipments': B<{ carrierCode: string; trackingNo: string; reason: string }, T.Shipment>;
-  'PUT /admin/shipments/{id}': B<T.VersionReason & { carrierCode: string; trackingNo: string }, T.Shipment>;
+  'GET /admin/orders/{id}/shipment': R<T.Shipment>;
+  'POST /admin/orders/{id}/shipments': B<{ carrierCode: string; carrierName?: string; trackingNo: string; reason: string }, T.Shipment>;
+  'PUT /admin/shipments/{id}': B<T.VersionReason & { carrierCode: string; carrierName?: string; trackingNo: string }, T.Shipment>;
   'GET /admin/refunds': Q<T.PageQuery & { status?: T.Refund['status']; from?: T.DateOnly; to?: T.DateOnly }, T.Page<T.Refund>>;
   'POST /admin/refunds/{id}/review': B<T.ReviewDecision, T.Refund>;
   'POST /admin/refunds/{id}/retry': B<T.Reason, T.Refund>;

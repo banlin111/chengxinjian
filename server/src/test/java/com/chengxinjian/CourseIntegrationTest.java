@@ -744,4 +744,103 @@ class CourseIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM physical_reward_order",Integer.class)).isOne();
         } finally {recordingPermissions(false);}
     }
+
+    private JsonNode writePost(String path,String token,String key,Object body,int status) throws Exception {
+        return http(post(path).header("Idempotency-Key",key),token,body,status);
+    }
+    private String createOrder() throws Exception {
+        var request=physicalRequest(recording(uid,user),physicalRule(1));
+        String order=http(issue(),user,request,200).path("orderId").asText();
+        http(delete("/api/v1/me/addresses/"+request.path("addressId").asText()),user,null,200);
+        return order;
+    }
+    @Test void shippingAndReceiptUseOneWaybillAndSynchronizeClaimAndOrder() throws Exception {
+        recordingPermissions(true);
+        String operator=id();
+        try {
+            String order=createOrder(),path="/api/v1/orders/"+order,receipt=path+"/confirm-receipt";
+            String dispatch="/api/v1/admin/orders/"+order+"/shipments",key=id();
+            var label=json.createObjectNode().put("carrierCode","sf").put("trackingNo","TEST-A0001").put("reason","交接登记");
+            writePost(receipt,user,id(),null,409);
+            writePost(dispatch,admin,key,label,403);
+            http(get("/api/v1/admin/orders/"+order+"/shipment"),admin,null,403);
+            writePost(dispatch,user,id(),label,401);
+            http(get(path+"/shipment"),user,null,404);
+            jdbc.update("INSERT INTO admin_role_permission VALUES ('role-content-manager','orders:ship')");
+            jdbc.update("""
+                INSERT INTO admin_account(id,username,display_name,password_hash,enabled,data_scope,created_at,updated_at)
+                SELECT ?,?,'第二位履约员',password_hash,TRUE,'all',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP FROM admin_account WHERE username='integration-admin'
+                """,operator,operator);
+            jdbc.update("INSERT INTO admin_account_role VALUES (?,'role-content-manager')",operator);
+            String second=http(post("/api/v1/admin/auth/login"),null,Map.of("username",operator,"password","integration-password-12345",
+                "captchaTicket","integration-captcha-ticket-12345"),200).path("accessToken").asText();
+            var gate=new java.util.concurrent.CyclicBarrier(2);
+            var dispatches=new ArrayList<java.util.concurrent.Callable<JsonNode>>();
+            for (String token:List.of(admin,second)) dispatches.add(()->{
+                gate.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                return writePost(dispatch,token,token.equals(admin)?key:id(),label,200);
+            });
+            JsonNode shipment;
+            try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var results=pool.invokeAll(dispatches);
+                shipment=results.get(0).get();
+                assertThat(results.get(1).get()).isEqualTo(shipment);
+            }
+            assertThat(writePost(dispatch,admin,key,label,200)).isEqualTo(shipment);
+            assertThat(writePost(dispatch,admin,id(),label,200)).isEqualTo(shipment);
+            var different=label.deepCopy().put("trackingNo","TEST-A0002");
+            writePost(dispatch,admin,key,different,409);
+            writePost(dispatch,admin,id(),different,409);
+            String shipmentId=shipment.path("id").asText();
+            String edit="/api/v1/admin/shipments/"+shipmentId;
+            assertThat(shipment.path("lastSyncedAt").isNull()).isTrue();
+            assertThat(shipment.path("events").size()).isOne();
+            assertThat(shipment.path("phoneMasked").asText()).isEqualTo("*******0000");
+            assertThat(shipment.path("carrierName").asText()).isEqualTo("顺丰速运");
+            assertThat(http(get("/api/v1/admin/reward-claims").param("status","shipped"),admin,null,200).at("/items/0/shipmentId").asText()).isEqualTo(shipmentId);
+            assertThat(http(get("/api/v1/admin/reward-claims").param("status","processing"),admin,null,200).path("total").asInt()).isZero();
+            var orderView=http(get(path),user,null,200);
+            assertThat(orderView.path("shipmentId").asText()).isEqualTo(shipmentId);
+            assertThat(orderView.path("allowedActions").toString()).contains("confirm_receipt");
+            String other=id();
+            jdbc.update("INSERT INTO app_user(id,nickname,created_at,updated_at,last_login_at) VALUES (?,'他人',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",other);
+            String outsider=sessions.create(other).accessToken();
+            http(get(path+"/shipment"),outsider,null,404);
+            writePost(receipt,outsider,id(),null,404);
+            String secondDispatch="/api/v1/admin/orders/"+createOrder()+"/shipments";
+            writePost(secondDispatch,admin,id(),label,409);
+            writePost(secondDispatch,admin,id(),label.deepCopy().put("carrierCode","CUSTOM"),400);
+            http(put(edit),admin,different.deepCopy().put("version",2),409);
+            var corrected=http(put(edit),admin,different.put("version",1),200);
+            assertThat(http(put(edit),admin,different,200)).isEqualTo(corrected);
+            assertThat(http(get(path+"/shipment"),user,null,200)).isEqualTo(corrected);
+            try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                java.util.concurrent.Callable<JsonNode> confirm=()->{gate.await();return writePost(receipt,user,id(),null,200);};
+                var results=pool.invokeAll(List.of(confirm,confirm));
+                assertThat(results.get(0).get()).isEqualTo(results.get(1).get());
+            }
+            String retry=id();
+            assertThat(writePost(receipt,user,retry,null,200)).isEqualTo(writePost(receipt,user,retry,null,200));
+            assertThat(writePost(dispatch,admin,key,label,200)).isEqualTo(shipment);
+            var delivered=http(get(path+"/shipment"),user,null,200);
+            assertThat(http(get("/api/v1/admin/orders/"+order+"/shipment"),admin,null,200)).isEqualTo(delivered);
+            assertThat(delivered.path("version").intValue()).isEqualTo(3);
+            assertThat(delivered.path("status").asText()).isEqualTo("delivered");
+            assertThat(delivered.path("events").size()).isEqualTo(2);
+            assertThat(delivered.path("lastSyncedAt").isNull()).isTrue();
+            assertThat(http(get("/api/v1/reward-claims/"+order),user,null,200).path("status").asText()).isEqualTo("completed");
+            assertThat(http(get("/api/v1/me/orders").param("status","completed"),user,null,200).at("/items/0/id").asText()).isEqualTo(order);
+            assertThat(http(get("/api/v1/me/orders").param("status","fulfilling"),user,null,200).path("total").asInt()).isOne();
+            http(put(edit),admin,label.deepCopy().put("version",3),409);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM physical_reward_shipment",Integer.class)).isOne();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action='order.ship' AND target_id=?",Integer.class,order)).isOne();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action='order.correct-shipment' AND target_id=?",Integer.class,order)).isOne();
+        } finally {
+            jdbc.update("DELETE FROM auth_session WHERE account_id=?",operator);
+            jdbc.update("DELETE FROM admin_account_role WHERE account_id=?",operator);
+            jdbc.update("DELETE FROM admin_account WHERE id=?",operator);
+            jdbc.update("DELETE FROM admin_role_permission WHERE role_id='role-content-manager' AND permission_code='orders:ship'");
+            recordingPermissions(false);
+        }
+    }
 }

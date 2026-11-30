@@ -23,6 +23,22 @@ async function exerciseRecording(mode, fixture) {
     auth = await call('/auth/wechat/login','POST',{code,agreements})
     const play = expected=>post('/playbacks',{target:{kind:'lesson',id:fixture.lesson},platform:'wechat_windows'},expected)
     const rule = async sub=>(await call('/rewards?submissionId='+sub)).items.find(item=>item.rule.id===fixture.rule)
+    if (mode==='receipt') {
+      const path='/orders/'+fixture.order
+      const shipment=await call(path+'/shipment')
+      const before=await call(path)
+      insist(shipment.id===fixture.shipment && shipment.status==='shipped' && shipment.trackingNo===fixture.number &&
+        shipment.lastSyncedAt===null && shipment.events.length===1 && before.allowedActions.includes('confirm_receipt'),'SHIPMENT')
+      const k=key()
+      const [a,b]=await Promise.all([call(path+'/confirm-receipt','POST',undefined,k),post(path+'/confirm-receipt')])
+      const replay=await call(path+'/confirm-receipt','POST',undefined,k)
+      const after=await call(path+'/shipment')
+      const claim=await call('/reward-claims/'+fixture.claim)
+      insist(a.status==='completed' && a.version===b.version && b.version===replay.version &&
+        a.shipmentId===shipment.id && !a.allowedActions.includes('confirm_receipt') && claim.status==='completed' &&
+        after.id===shipment.id && after.status==='delivered' && after.events.length===2 && after.lastSyncedAt===null,'RECEIPT')
+      return {completed:true,events:after.events.length}
+    }
     if (mode==='physical') {
       insist((await rule(fixture.sub)).eligible,'PHYSICAL_ELIGIBILITY')
       const input={recipient:'联调样本',phone:'13800000000',provinceCode:'310000',cityCode:'310100',
@@ -40,6 +56,7 @@ async function exerciseRecording(mode, fixture) {
         const order=await call(orderPath)
         insist(order.kind==='reward_physical' && order.totalFen===0 && order.paidFen===0 &&
           order.paymentChannel==='none' && order.status==='fulfilling' && order.item.claimId===a.id,'ZERO_ORDER')
+        await post(orderPath+'/confirm-receipt',undefined,409)
         const checkSnapshot=async()=>{
           const snapshot=await call(orderPath+'/shipping-address')
           insist(Object.keys(input).every(field=>snapshot[field]===input[field]),'FROZEN_ADDRESS')
