@@ -87,6 +87,60 @@ class CourseIntegrationTest {
     JsonNode play(String lesson,String key,int expected) throws Exception {
         return http(post(PLAY).header("Idempotency-Key",key),user,Map.of("target",Map.of("kind","lesson","id",lesson),"platform","wechat_ios"),expected);
     }
+    @Test void profileEditsAndAvatarPublicationFollowOwnershipAndReview() throws Exception {
+        String me="/api/v1/me",queue="/api/v1/admin/profile-avatars/pending";
+        jdbc.update("INSERT INTO user_settings(user_id,settings_json) VALUES (?,?)",uid,
+            json.writeValueAsString(com.chengxinjian.user.UserModels.Settings.defaults()));
+        JsonNode before=http(get(me),user,null,200);
+        http(patch(me),null,Map.of("nickname","昵称"),401);
+        http(patch(me),admin,Map.of("nickname","昵称"),403);
+        http(patch(me),user,Map.of(),400);
+        http(patch(me),user,Map.of("nickname","  "),400);
+        http(patch(me),user,Map.of("nickname","字".repeat(33)),400);
+        http(put(me+"/profile"),user,json.createObjectNode().putNull("nickname"),400);
+        http(patch(me),user,Map.of("nickname","新名","avatarAssetId",cover),404);
+        assertThat(http(get(me),user,null,200)).isEqualTo(before);
+        var updated=http(put(me+"/profile"),user,Map.of("nickname","  静观  "),200);
+        assertThat(updated.path("nickname").asText()).isEqualTo("静观");
+        assertThat(http(patch(me),user,Map.of("nickname","静观"),200)).isEqualTo(updated);
+        int oldVersion=before.path("profileVersion").asInt();
+        http(put(me+"/profile"),user,Map.of("nickname","旧请求","version",oldVersion),409);
+        assertThat(http(put(me+"/profile"),user,Map.of("nickname","静观","version",oldVersion),200)).isEqualTo(updated);
+        String owner=jdbc.queryForObject("SELECT id FROM admin_account WHERE username='integration-admin'",String.class);
+        String avatar=asset(owner,"avatar","image/png","pending",null);
+        String next=asset(owner,"avatar","image/png","pending",null);
+        jdbc.update("UPDATE media_asset SET owner_user_id=?,owner_admin_id=NULL WHERE id IN (?,?)",uid,avatar,next);
+        var review="/api/v1/admin/assets/"+avatar+"/review";
+        jdbc.update("INSERT INTO admin_role_permission SELECT 'role-content-manager','moderation:review' WHERE NOT EXISTS (SELECT 1 FROM admin_role_permission WHERE role_id='role-content-manager' AND permission_code='moderation:review')");
+        try {
+            http(post("/api/v1/admin/assets/"+avatar+"/preview"),admin,null,403);
+            assertThat(http(patch(me),user,Map.of("avatarAssetId",avatar),200).path("avatarUrl").isNull()).isTrue();
+            assertThat(http(get(queue),admin,null,200).at("/items/0/id").asText()).isEqualTo(avatar);
+            http(get(queue),user,null,401);
+            http(post("/api/v1/admin/assets/"+avatar+"/preview"),admin,null,200);
+            http(get("/media/images/"+avatar),null,null,404);
+            doAnswer(inv->{
+                javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(1,1,java.awt.image.BufferedImage.TYPE_INT_RGB),
+                    "png",inv.getArgument(1,java.nio.file.Path.class).toFile());
+                return null;
+            }).when(storage).download(anyString(),any(),anyLong(),anyString());
+            http(put(review),admin,Map.of("decision","approve","reason","照片已审核","version",1),200);
+            assertThat(http(get(me),user,null,200).path("avatarUrl").asText()).endsWith("/media/images/"+avatar);
+            mvc.perform(get("/media/images/"+avatar)).andExpect(status().isOk()).andExpect(content().contentType("image/jpeg"));
+            http(put(review),admin,Map.of("decision","reject","reason","撤审","version",2),200);
+            assertThat(http(get(me),user,null,200).path("avatarUrl").isNull()).isTrue();
+            http(get("/media/images/"+avatar),null,null,404);
+            http(put(review),admin,Map.of("decision","approve","reason","重新审核","version",3),200);
+            http(put(me+"/profile"),user,Map.of("avatarAssetId",next),200);
+            http(get("/media/images/"+avatar),null,null,404);
+            http(post("/api/v1/admin/assets/"+avatar+"/preview"),admin,null,403);
+        } finally {
+            jdbc.update("DELETE FROM admin_role_permission WHERE role_id='role-content-manager' AND permission_code='moderation:review'");
+            jdbc.update("DELETE FROM editorial_image WHERE asset_id=?",avatar);
+            jdbc.update("DELETE FROM media_asset WHERE id IN (?,?)",avatar,next);
+        }
+    }
+
     @Test void searchCombinesVisibleKindsBeforePagingAndUsesPublishedViews() throws Exception {
         String word="静观"+teacher;
         jdbc.update("UPDATE content_teacher SET name=? WHERE id=?",word,teacher);

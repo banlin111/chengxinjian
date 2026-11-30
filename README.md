@@ -380,7 +380,7 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 
 ### 11.1 HTTP 接口索引
 
-共 **230 个方法/路径组合**，均加 `/api/v1` 前缀。以下类型名在后面的完整类型定义中展开；自动生成的类型别名以 OpenAPI 内定义为准。回调与 WebSocket 见第8节及 SocketEvent。
+共 **232 个方法/路径组合**，均加 `/api/v1` 前缀。以下类型名在后面的完整类型定义中展开；自动生成的类型别名以 OpenAPI 内定义为准。回调与 WebSocket 见第8节及 SocketEvent。
 
 | 方法 | 路径 | 身份 | 查询 | 请求体 | data 返回值 |
 | --- | --- | --- | --- | --- | --- |
@@ -401,7 +401,8 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 | `PUT` | `/me/password` | 已登录 | `—` | `{newPassword, reauthToken}` | `OK` |
 | `POST` | `/me/wechat-binding` | 已登录 | `—` | `{code, reauthToken}` | `User` |
 | `GET` | `/me` | 已登录 | `—` | `—` | `User` |
-| `PATCH` | `/me` | 已登录 | `—` | `{nickname, avatarAssetId}` | `User` |
+| `PUT` | `/me/profile` | 已登录 | `—` | `{nickname, avatarAssetId, version}` | `User` |
+| `PATCH` | `/me` | 已登录 | `—` | `{nickname, avatarAssetId, version}` | `User` |
 | `GET` | `/me/settings` | 已登录 | `—` | `—` | `Settings` |
 | `PUT` | `/me/settings` | 已登录 | `—` | `Settings` | `Settings` |
 | `GET` | `/me/deletion` | 已登录 | `—` | `—` | `Deletion / null` |
@@ -532,6 +533,7 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 | `GET` | `/admin/submissions` | 后台权限 | `ModerationQueueQuery` | `—` | `Page<Submission>` |
 | `POST` | `/admin/submissions/{id}/preview` | 后台权限 | `—` | `—` | `{url, expiresAt}` |
 | `POST` | `/admin/submissions/{id}/review` | 后台权限 | `—` | `ReviewDecision` | `Submission` |
+| `GET` | `/admin/profile-avatars/pending` | 后台权限 | `PageQuery` | `—` | `Page<Asset>` |
 | `GET` | `/admin/assets/{id}/processing` | 后台权限 | `—` | `—` | `AssetProcessing` |
 | `POST` | `/admin/assets/{id}/processing/retry` | 后台权限 | `—` | `Reason` | `Asset` |
 | `GET` | `/admin/assets/processing-failures` | 后台权限 | `PageQuery` | `—` | `Page<AssetProcessing>` |
@@ -643,7 +645,7 @@ export interface Agreement extends AgreementRef { title: string; content: string
 export interface Capabilities { virtualPayment: boolean; physicalPayment: boolean; live: boolean; backgroundAudio: boolean; foregroundMixer: boolean; maxMixTracks: number; backgroundMix: 'none' | 'preset'; subscriptionMessages: boolean }
 export interface Bootstrap { contractVersion: string; serverTime: DateTime; timezone: 'Asia/Shanghai'; defaultTheme: Theme; themes: Theme[]; capabilities: Capabilities; agreements: AgreementRef[]; support: { phone: string | null; hours: string; wechatCustomerServiceEnabled: boolean }; practiceRules: { minTimerSeconds: number; maxTimerSeconds: number; checkinSeconds: number; ruleVersion: string }; subscriptionTemplates: { purpose: 'live' | 'membership_expiry'; templateId: string }[] }
 export interface Membership { active: boolean; planId: ID | null; planName: string | null; startsAt: DateTime | null; expiresAt: DateTime | null; lifetime: boolean }
-export interface User { id: ID; nickname: string; avatarUrl: string | null; phoneMasked: string | null; hasPassword: boolean; roles: ('user' | 'teacher')[]; status: 'active' | 'banned' | 'deletion_pending'; membership: Membership; theme: Theme }
+export interface User { profileVersion?: number; avatarReviewStatus?: ReviewStatus | null; id: ID; nickname: string; avatarUrl: string | null; phoneMasked: string | null; hasPassword: boolean; roles: ('user' | 'teacher')[]; status: 'active' | 'banned' | 'deletion_pending'; membership: Membership; theme: Theme }
 export interface AuthTokens { accessToken: string; refreshToken: string; expiresIn: number; refreshExpiresIn: number; tokenType: 'Bearer' }
 export interface LoginResult extends AuthTokens { user: User; isNewUser: boolean; phoneBindingRequired: boolean }
 export interface WxLogin { code: string; agreements: AgreementRef[] }
@@ -810,7 +812,8 @@ export interface CoreApi {
   'PUT /me/password': B<{ newPassword: string; reauthToken: string }, T.OK>;
   'POST /me/wechat-binding': B<{ code: string; reauthToken: string }, T.User>;
   'GET /me': R<T.User>;
-  'PATCH /me': B<{ nickname?: string; avatarAssetId?: T.ID }, T.User>;
+  'PUT /me/profile': B<{ nickname?: string; avatarAssetId?: T.ID; version?: number }, T.User>;
+  'PATCH /me': B<{ nickname?: string; avatarAssetId?: T.ID; version?: number }, T.User>;
   'GET /me/settings': R<T.Settings>;
   'PUT /me/settings': B<T.Settings, T.Settings>;
   'GET /me/deletion': R<T.Deletion | null>;
@@ -942,6 +945,7 @@ export interface CoreApi {
   'GET /admin/submissions': Q<T.ModerationQueueQuery, T.Page<T.Submission>>;
   'POST /admin/submissions/{id}/preview': R<{ url: string; expiresAt: T.DateTime }>;
   'POST /admin/submissions/{id}/review': B<T.ReviewDecision, T.Submission>;
+  'GET /admin/profile-avatars/pending': Q<T.PageQuery, T.Page<T.Asset>>;
   'GET /admin/assets/{id}/processing': R<T.AssetProcessing>;
   'POST /admin/assets/{id}/processing/retry': B<T.Reason, T.Asset>;
   'GET /admin/assets/processing-failures': Q<T.PageQuery, T.Page<T.AssetProcessing>>;

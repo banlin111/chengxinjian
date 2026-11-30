@@ -40,6 +40,14 @@ public class UserAuthController {
     }
     @GetMapping("/me")
     ApiResponse<User> me(@AuthenticationPrincipal UserPrincipal principal) { return ApiResponse.ok(users.profile(principal.id())); }
+    @PatchMapping("/me")
+    ApiResponse<User> edit(@AuthenticationPrincipal UserPrincipal principal,@Valid @RequestBody ProfileEdit input) {
+        return ApiResponse.ok(users.editProfile(principal.id(),input));
+    }
+    @PutMapping("/me/profile")
+    ApiResponse<User> editFromMobile(@AuthenticationPrincipal UserPrincipal principal,@Valid @RequestBody ProfileEdit input) {
+        return edit(principal,input);
+    }
     @GetMapping("/me/settings")
     ApiResponse<Settings> settings(@AuthenticationPrincipal UserPrincipal principal) { return ApiResponse.ok(users.settings(principal.id())); }
     @PutMapping("/me/settings")

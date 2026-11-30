@@ -244,3 +244,7 @@ SERVER_PORT=18080 python3 scripts/local_backend.py run --database-env ../.tools/
 ## 2026-11-30 内容搜索
 
 GET /api/v1/search 接入已发布的课程、引导冥想和讲师，遵从原有审核与个人权益规则。直播检索、运营热词和正式页面接入仍待交付。本批沿用 V16。参数、前端文件、上线缺口及分环境证据详见[内容搜索交接](search-integration-2026-11-30.md)。
+
+## 个人资料编辑与头像审核
+
+V17 增加本人头像选择及审核公开流程。小程序可用 PUT /me/profile 保存昵称或选择头像，后台通过 /admin/profile-avatars/pending 审核队列处理。完整参数、并发规则、正式前端交接及甲方交付物见[本批交接](profile-integration-2026-11-30.md)。

@@ -14,7 +14,14 @@ public final class UserModels {
     public record WxLogin(@NotBlank @Size(max=256) String code, @NotNull @Size(max=3) List<@NotNull @Valid AgreementRef> agreements) {}
     public record Membership(boolean active, String planId, String planName, Instant startsAt, Instant expiresAt, boolean lifetime) {}
     public record User(String id, String nickname, String avatarUrl, String phoneMasked, boolean hasPassword,
-                       List<String> roles, String status, Membership membership, Theme theme) {}
+                       List<String> roles, String status, Membership membership, Theme theme, int profileVersion, String avatarReviewStatus) {}
+    public static final class ProfileEdit {
+        @com.fasterxml.jackson.annotation.JsonSetter(nulls=com.fasterxml.jackson.annotation.Nulls.FAIL)
+        public String nickname;
+        @com.fasterxml.jackson.annotation.JsonSetter(nulls=com.fasterxml.jackson.annotation.Nulls.FAIL)
+        @Size(min=1,max=36) public String avatarAssetId;
+        @Min(1) public Integer version;
+    }
     public record LoginResult(String accessToken, String refreshToken, long expiresIn, long refreshExpiresIn,
                               String tokenType, User user, boolean isNewUser, boolean phoneBindingRequired) {}
     public record Settings(@NotNull Theme theme, @NotNull Boolean backgroundAudio, @NotNull Double defaultSpeed,

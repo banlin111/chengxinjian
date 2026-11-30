@@ -24,7 +24,8 @@ export interface CoreApi {
   'PUT /me/password': B<{ newPassword: string; reauthToken: string }, T.OK>;
   'POST /me/wechat-binding': B<{ code: string; reauthToken: string }, T.User>;
   'GET /me': R<T.User>;
-  'PATCH /me': B<{ nickname?: string; avatarAssetId?: T.ID }, T.User>;
+  'PUT /me/profile': B<{ nickname?: string; avatarAssetId?: T.ID; version?: number }, T.User>;
+  'PATCH /me': B<{ nickname?: string; avatarAssetId?: T.ID; version?: number }, T.User>;
   'GET /me/settings': R<T.Settings>;
   'PUT /me/settings': B<T.Settings, T.Settings>;
   'GET /me/deletion': R<T.Deletion | null>;
@@ -156,6 +157,7 @@ export interface CoreApi {
   'GET /admin/submissions': Q<T.ModerationQueueQuery, T.Page<T.Submission>>;
   'POST /admin/submissions/{id}/preview': R<{ url: string; expiresAt: T.DateTime }>;
   'POST /admin/submissions/{id}/review': B<T.ReviewDecision, T.Submission>;
+  'GET /admin/profile-avatars/pending': Q<T.PageQuery, T.Page<T.Asset>>;
   'GET /admin/assets/{id}/processing': R<T.AssetProcessing>;
   'POST /admin/assets/{id}/processing/retry': B<T.Reason, T.Asset>;
   'GET /admin/assets/processing-failures': Q<T.PageQuery, T.Page<T.AssetProcessing>>;

@@ -52,6 +52,12 @@ public class MediaService {
     Asset lockEditorial(AdminPrincipal admin,String id) { own(actor(admin),row(id,true),true); return find(id); }
     void requireEditorialScope(AdminPrincipal admin) { permission(actor(admin),false); }
     private void own(Actor actor,Map<String,Object> row,boolean write) {
+        if (!write && actor.admin()!=null && "all".equals(actor.admin().dataScope())
+                && actor.admin().permissions().contains("moderation:review") && "avatar".equals(row.get("purpose"))
+                && row.get("owner_user_id")!=null && jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM user_profile_avatar p JOIN app_user u ON u.id=p.user_id
+                    WHERE p.asset_id=? AND p.user_id=? AND u.status='active'
+                    """,Integer.class,row.get("id"),row.get("owner_user_id"))==1) return;
         permission(actor,write);
         if (actor.admin()==null) {
             if (!actor.id().equals(row.get("owner_user_id"))) throw BusinessException.notFound();

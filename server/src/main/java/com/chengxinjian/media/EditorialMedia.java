@@ -102,6 +102,22 @@ public class EditorialMedia {
             })));
     }
 
+    @GetMapping("/api/v1/admin/profile-avatars/pending")
+    @PreAuthorize("hasAuthority('moderation:review')")
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ApiResponse<Page<MediaModels.Asset>> pendingAvatars(@AuthenticationPrincipal AdminPrincipal admin,
+            @RequestParam(defaultValue="1") @Min(1) int page,@RequestParam(defaultValue="20") @Min(1) @Max(100) int pageSize) {
+        if (!"all".equals(admin.dataScope())) throw BusinessException.forbidden();
+        String from="""
+            FROM user_profile_avatar p JOIN app_user u ON u.id=p.user_id
+            JOIN media_asset a ON a.id=p.asset_id AND a.owner_user_id=u.id
+            WHERE u.status='active' AND a.purpose='avatar' AND a.status='ready' AND a.review_status='pending'
+            """;
+        long total=jdbc.queryForObject("SELECT COUNT(*) "+from,Long.class);
+        var ids=jdbc.queryForList("SELECT a.id "+from+" ORDER BY a.created_at,a.id LIMIT ? OFFSET ?",String.class,pageSize,((long)page-1)*pageSize);
+        return ApiResponse.ok(new Page<>(ids.stream().map(id->media.get(admin,id)).toList(),page,pageSize,total));
+    }
+
     @PutMapping("/api/v1/admin/assets/{id}/review")
     @PreAuthorize("hasAuthority('moderation:review')")
     public ApiResponse<Processing> review(@AuthenticationPrincipal AdminPrincipal admin,@PathVariable String id,@Valid @RequestBody Decision decision) {
@@ -115,7 +131,7 @@ public class EditorialMedia {
         String url=publish ? imageUrl(id) : null;
         byte[] bytes=publish ? render(asset) : null;
         return tx.execute(s->{
-            int changed=jdbc.update("UPDATE media_asset SET review_status=?,public_url=?,version=version+1,updated_at=? WHERE id=? AND version=? AND status='ready' AND owner_admin_id IS NOT NULL",
+            int changed=jdbc.update("UPDATE media_asset SET review_status=?,public_url=?,version=version+1,updated_at=? WHERE id=? AND version=? AND status='ready' AND (owner_admin_id IS NOT NULL OR (purpose='avatar' AND EXISTS (SELECT 1 FROM user_profile_avatar p JOIN app_user u ON u.id=p.user_id WHERE p.asset_id=media_asset.id AND p.user_id=media_asset.owner_user_id AND u.status='active')))",
                 state,url,Timestamp.from(clock.instant()),id,decision.version());
             if (changed!=1) throw MediaErrors.conflict("VERSION_CONFLICT","媒资已变更");
             jdbc.update("DELETE FROM editorial_image WHERE asset_id=?",id);
@@ -159,7 +175,9 @@ public class EditorialMedia {
     public ResponseEntity<byte[]> image(@PathVariable String id) {
         var bytes=jdbc.query("""
             SELECT i.image_bytes FROM editorial_image i JOIN media_asset a ON a.id=i.asset_id
-            WHERE a.id=? AND a.owner_admin_id IS NOT NULL AND a.purpose IN ('avatar','cover')
+            WHERE a.id=? AND a.purpose IN ('avatar','cover') AND (a.owner_admin_id IS NOT NULL OR
+              (a.purpose='avatar' AND EXISTS (SELECT 1 FROM user_profile_avatar p JOIN app_user u ON u.id=p.user_id
+                  WHERE p.asset_id=a.id AND p.user_id=a.owner_user_id AND u.status='active')))
               AND a.review_status='approved' AND a.status='ready' AND a.public_url IS NOT NULL
             """,(r,n)->r.getBytes(1),id).stream().findFirst().orElseThrow(BusinessException::notFound);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_JPEG).body(bytes);

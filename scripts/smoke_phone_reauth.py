@@ -24,9 +24,15 @@ def ide(tool, action, **arguments):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--practice', action='store_true', help='Exercise timer sessions using real WeChat login')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--profile', action='store_true', help='Verify nickname edits across WeChat login sessions')
+    modes.add_argument('--practice', action='store_true', help='Exercise timer sessions using real WeChat login')
     args = parser.parse_args()
-    if args.practice:
+    if args.profile:
+        script = 'smoke_profile.js'
+        name = 'profile-real'
+        expected = dict(edited=True, retried=True, relogin=True, restored=True)
+    elif args.practice:
         script = 'smoke_timer_practice.js'
         name = 'practice-real'
         expected = dict(credited=True, retried=True, resumed=True, completed=True, history=True, stats=True, noCheckin=True)
@@ -47,7 +53,7 @@ def main():
     target = ROOT / 'server/target'
     jar = target / 'server-0.1.0-SNAPSHOT.jar'
     http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    runtime_log = 'practice-real-runtime.log' if args.practice else 'account-real-runtime.log'
+    runtime_log = name + '-runtime.log'
     with (target / runtime_log).open('w') as log:
         process = subprocess.Popen([str(java), '-Duser.timezone=UTC', '-jar', str(jar)], cwd=ROOT / 'server',
                                    stdout=log, stderr=log, env=env)
