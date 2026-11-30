@@ -9,6 +9,7 @@ import java.sql.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -68,6 +69,10 @@ public class PracticeAudioCatalog {
         return out;
     }
 
+    List<ObjectNode> searchItems(List<String> ids,UserPrincipal user) {
+        return JdbcClient.create(jdbc).sql(SELECT+FROM+" WHERE "+VISIBLE+" AND c.kind='meditation' AND c.id IN (:ids)")
+            .param("ids",ids).query((r,n)->row(r,user,null)).list();
+    }
     ObjectNode detail(String kind,String id,UserPrincipal user,AdminPrincipal admin) {
         return jdbc.query(SELECT+FROM+" WHERE c.id=? AND c.kind=?"+(admin==null ? " AND "+VISIBLE : ""),
             (r,n)->row(r,user,admin),id,kind).stream().findFirst().orElseThrow(BusinessException::notFound);

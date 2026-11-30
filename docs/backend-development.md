@@ -240,3 +240,7 @@ SERVER_PORT=18080 python3 scripts/local_backend.py run --database-env ../.tools/
 以上“尚未接入/上传”是开通时的历史状态。现已通过 `--cloud` 受控加载本地私有云配置，完成真实 STS/COS 直传、隔离区文件验证、持久化处理任务、私有正式对象及后台预览。累计 29 个接口，上传契约经双方确认升级为 0.2.0。技术 ready 不等于审核发布，课程与用户录制继续保持私有。
 
 真实开发工具已完成 wx.login → 用户会话 → wx.uploadFile → COS → complete → ready，不使用 Mock，不接管正式前端。测试、运行配置、默认技术上限、可恢复错误、真实上传证据及待完成边界见 [媒资阶段验收](backend-stage4-2026-11-10.md)。本机启动需加 `--cloud`；普通自动测试禁止加载真实云密钥。Dockerfile 已补 FFmpeg，尚未执行本机 Docker 验收。
+
+## 2026-11-30 内容搜索
+
+GET /api/v1/search 接入已发布的课程、引导冥想和讲师，遵从原有审核与个人权益规则。直播检索、运营热词和正式页面接入仍待交付。本批沿用 V16。参数、前端文件、上线缺口及分环境证据详见[内容搜索交接](search-integration-2026-11-30.md)。

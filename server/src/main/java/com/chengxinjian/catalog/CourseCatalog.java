@@ -9,6 +9,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import static com.chengxinjian.catalog.CourseModels.*;
@@ -76,6 +77,10 @@ public class CourseCatalog {
     List<ObjectNode> newestVisible(UserPrincipal user, int limit) {
         return jdbc.query(COURSE_SELECT + COURSE_FROM + TOTALS + " WHERE " + COURSE_VISIBLE
                 + " ORDER BY c.created_at DESC,c.id LIMIT ?", (row, index) -> course(row,user,false), limit);
+    }
+    List<ObjectNode> searchItems(List<String> ids,UserPrincipal user) {
+        return JdbcClient.create(jdbc).sql(COURSE_SELECT+COURSE_FROM+TOTALS+" WHERE "+COURSE_VISIBLE+" AND c.id IN (:ids)")
+            .param("ids",ids).query((r,n)->course(r,user,false)).list();
     }
     public ObjectNode course(String id,AdminPrincipal admin,UserPrincipal user) {
         return jdbc.query(COURSE_SELECT+COURSE_FROM+TOTALS+" WHERE c.id=?"+(admin==null ? " AND "+COURSE_VISIBLE : ""),

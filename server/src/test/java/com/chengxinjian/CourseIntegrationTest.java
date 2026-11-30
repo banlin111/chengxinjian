@@ -87,6 +87,56 @@ class CourseIntegrationTest {
     JsonNode play(String lesson,String key,int expected) throws Exception {
         return http(post(PLAY).header("Idempotency-Key",key),user,Map.of("target",Map.of("kind","lesson","id",lesson),"platform","wechat_ios"),expected);
     }
+    @Test void searchCombinesVisibleKindsBeforePagingAndUsesPublishedViews() throws Exception {
+        String word="静观"+teacher;
+        jdbc.update("UPDATE content_teacher SET name=? WHERE id=?",word,teacher);
+        var courseId=create("courses",course("purchase").put("title","花间%_!")).path("id").asText();
+        create("courses",course("free").put("title",word).put("status","draft"));
+        var input=soundInput("meditation","member","approved");
+        var meditation=create("meditations",input).path("id").asText();
+        var query=get("/api/v1/search").param("q"," "+word+" ");
+        http(put("/api/v1/me/follows/"+teacher),user,Map.of("followed",true),200);
+        var results=http(query,user,null,200);
+        assertThat(results.path("total").asInt()).isEqualTo(3);
+        assertThat(results.at("/items/0/kind").asText()).isEqualTo("teacher");
+        assertThat(results.at("/items/0/item")).isEqualTo(http(get("/api/v1/teachers/"+teacher),user,null,200));
+        assertThat(results.at("/items/0/item/followed").asBoolean()).isTrue();
+        for (int index=0;index<3;index++) {
+            var page=http(get("/api/v1/search").param("q",word).param("pageSize","1").param("page",""+(index+1)),user,null,200);
+            assertThat(page.path("total").asInt()).isEqualTo(3);
+            assertThat(page.at("/items/0")).isEqualTo(results.path("items").get(index));
+        }
+        assertThat(http(get("/api/v1/search").param("q",word).param("page","4").param("pageSize","1"),user,null,200)
+            .path("items").size()).isZero();
+        var onlyCourse=http(get("/api/v1/search").param("q","%_!").param("kind","course"),null,null,200);
+        assertThat(onlyCourse.path("total").asInt()).isOne();
+        assertThat(onlyCourse.at("/items/0/item")).isEqualTo(http(get("/api/v1/courses/"+courseId),null,null,200));
+        var onlyAudio=http(get("/api/v1/search").param("q",word).param("kind","meditation"),user,null,200);
+        assertThat(onlyAudio.at("/items/0/item")).isEqualTo(http(get("/api/v1/meditations/"+meditation),user,null,200));
+        jdbc.update("UPDATE media_asset SET review_status='rejected' WHERE id=?",input.path("assetId").asText());
+        assertThat(http(get("/api/v1/search").param("q",word),null,null,200).path("total").asInt()).isEqualTo(2);
+        jdbc.update("UPDATE media_asset SET review_status='rejected' WHERE id=?",cover);
+        var remaining=http(get("/api/v1/search").param("q",word),null,null,200);
+        assertThat(remaining.path("total").asInt()).isOne();
+        assertThat(remaining.at("/items/0/item/followed").asBoolean()).isFalse();
+        jdbc.update("UPDATE content_teacher SET status='archived' WHERE id=?",teacher);
+        assertThat(http(get("/api/v1/search").param("q",word),null,null,200).path("total").asInt()).isZero();
+    }
+
+    @Test void searchValidatesInputsAndReportsUnavailableLiveCatalog() throws Exception {
+        String url="/api/v1/search";
+        http(get(url),null,null,400);
+        http(get(url).param("q","  "),null,null,400);
+        http(get(url).param("q","课".repeat(81)),null,null,400);
+        http(get(url).param("q","花").param("kind","noise"),null,null,400);
+        http(get(url).param("q","花").param("pageSize","101"),null,null,400);
+        http(get(url).param("q","花").param("page","0"),null,null,400);
+        mvc.perform(get(url).param("q","花").param("kind","live")).andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.code").value("LIVE_SEARCH_UNAVAILABLE"));
+        http(get(url).param("q","花"),"invalid-ticket",null,401);
+        http(get(url).param("q","花"),admin,null,403);
+    }
+
     @Test void homeFeedsMobileCardsWithoutExposingHiddenContent() throws Exception {
         String home="/api/v1/home";
         var empty=http(get(home),null,null,200);

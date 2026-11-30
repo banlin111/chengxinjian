@@ -10,6 +10,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -85,7 +86,7 @@ def main():
                 raise AssertionError('Archived category is still publicly visible')
             # Teacher registry uses the same real packaged server/database and contract.
             teacher_headers = {**headers, 'Idempotency-Key': str(uuid.uuid4())}
-            teacher_body = {'name': 'HTTP验证讲师', 'bio': '仅用于开发验收，完成后归档',
+            teacher_body = {'name': 'HTTP验证讲师' + uuid.uuid4().hex[:12], 'bio': '仅用于开发验收，完成后归档',
                             'credentials': [], 'avatarAssetId': None, 'userId': None, 'status': 'draft'}
             teacher = request('/api/v1/admin/content/teachers', 'POST', teacher_body, teacher_headers)['data']
             teacher_replay = request('/api/v1/admin/content/teachers', 'POST', teacher_body, teacher_headers)['data']
@@ -96,8 +97,14 @@ def main():
             visible = request('/api/v1/teachers/' + teacher['id'])['data']
             if visible['id'] != teacher['id'] or 'userId' in visible or 'avatarAssetId' in visible:
                 raise AssertionError('Public teacher response leaked admin-only fields')
+            search_path = '/api/v1/search?' + urllib.parse.urlencode({'q': teacher_body['name']})
+            search = request(search_path)['data']
+            if search['total'] != 1 or search['items'] != [{'kind': 'teacher', 'item': visible}]:
+                raise AssertionError('Search must return the published teacher view')
             request('/api/v1/admin/content/teachers/' + teacher['id'], 'DELETE',
                 {'reason': '验证完成归档', 'version': teacher['version']}, teacher_headers)
+            if request(search_path)['data']['total'] != 0:
+                raise AssertionError('Archived teacher still appears in search')
             notice_headers = {**headers, 'Idempotency-Key': str(uuid.uuid4())}
             notice_path = '/api/v1/admin/content/notices'
             notice_body = {'title': 'HTTP公告验证', 'content': '仅供隔离开发数据库验证，完成后归档。',
@@ -136,7 +143,7 @@ def main():
             if any(n['id'] == target for n in request('/api/v1/home')['data']['notices']):
                 raise AssertionError('Archived notice remains on home')
             request('/api/v1/admin/auth/logout', 'POST', {'refreshToken': auth['refreshToken']}, headers)
-            print('Packaged backend + MySQL + HTTP category/teacher/notice workflows: PASS (local profile; no provider or device acceptance)')
+            print('Packaged backend + MySQL + HTTP category/teacher/search/notice workflows: PASS (local profile; no provider or device acceptance)')
         finally:
             process.terminate()
             try:

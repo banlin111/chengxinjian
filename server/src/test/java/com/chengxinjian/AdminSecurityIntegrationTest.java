@@ -92,12 +92,20 @@ class AdminSecurityIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM admin_role_permission WHERE role_id=? AND permission_code='rbac:write'",Long.class,role)).isEqualTo(1);
         } finally {http(delete("/api/v1/admin/roles/"+ownId),token,null,200);}
     }
+    private JsonNode findAccount(String accountId) throws Exception {
+        for (int page=1; ;page++) {
+            var batch=http(get("/api/v1/admin/accounts").param("page",Integer.toString(page)),token,null,200);
+            for (var account:batch.path("items")) {
+                if (accountId.equals(account.path("id").asText())) return account;
+            }
+            if ((long)page*batch.path("pageSize").asInt()>=batch.path("total").asLong())
+                throw new AssertionError("Test administrator missing from account list");
+        }
+    }
     @Test void concurrentDisableCannotRemoveBothGlobalAdministrators()throws Exception {
         var second=createAccount("security-"+id(),List.of(role));String secondId=second.get("id").asText();
         String other=login(second.get("username").asText(),"security-password-12345",200);
-        var first=http(get("/api/v1/admin/accounts"),token,null,200).get("items");JsonNode self=null;
-        for(var a:first)if(actor.equals(a.get("id").asText()))self=a;
-        final JsonNode selfNode=self;
+        JsonNode selfNode=findAccount(actor);
         try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
             var tasks=new ArrayList<java.util.concurrent.Callable<Integer>>();
             for(var pair:List.of(Map.entry(selfNode,token),Map.entry(second,other)))tasks.add(()->{

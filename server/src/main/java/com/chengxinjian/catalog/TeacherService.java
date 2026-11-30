@@ -15,6 +15,7 @@ import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -48,6 +49,13 @@ public class TeacherService {
         var rows=jdbc.query(SELECT+where+" ORDER BY t.created_at,t.id LIMIT ? OFFSET ?",mapper,args.toArray());
         Set<String> followed=user==null ? Set.of() : new HashSet<>(jdbc.queryForList("SELECT teacher_id FROM teacher_follow WHERE user_id=? AND followed=TRUE",String.class,user.id()));
         return new Page<>(rows.stream().map(t->t.publicView(followed.contains(t.id()))).toList(),page,pageSize,total);
+    }
+    List<Teacher> searchItems(List<String> ids,UserPrincipal user) {
+        Set<String> followed=user==null ? Set.of() : new HashSet<>(JdbcClient.create(jdbc)
+            .sql("SELECT teacher_id FROM teacher_follow WHERE user_id=:user AND followed=TRUE AND teacher_id IN (:ids)")
+            .param("user",user.id()).param("ids",ids).query(String.class).list());
+        return JdbcClient.create(jdbc).sql(SELECT+" WHERE t.status='published' AND t.id IN (:ids)")
+            .param("ids",ids).query(mapper).list().stream().map(t->t.publicView(followed.contains(t.id()))).toList();
     }
     public Teacher publishedGet(UserPrincipal user,String id) {
         var teacher=find(id,false);
