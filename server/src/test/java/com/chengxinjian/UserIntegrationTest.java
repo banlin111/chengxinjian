@@ -83,6 +83,73 @@ class UserIntegrationTest {
         when(wechat.exchange(code)).thenReturn(new WechatGateway.Identity("wx0123456789abcdef","open-two",null));
         return login(code);
     }
+    private static final String ADDRESSES="/api/v1/me/addresses";
+    private static Map<String,Object> address(String name,boolean selected) {
+        return new HashMap<>(Map.of("recipient",name,"phone","13800000001","provinceCode","310000","cityCode","310100",
+            "districtCode","310101","detail","集成测试地址","isDefault",selected));
+    }
+    private JsonNode createAddress(String token,String key,Map<String,Object> body,int status) throws Exception {
+        return data(send(as(post(ADDRESSES).header("Idempotency-Key",key),token),body,status));
+    }
+    @Test void addressOwnershipReplayAndDeletionDoNotExposePersonalDetails() throws Exception {
+        String a=access(login("address-a")), b=access(otherLogin("address-b"));
+        String key=UUID.randomUUID().toString();
+        var body=address("测试收件人",false);
+        send(get(ADDRESSES),null,401);
+        send(as(post(ADDRESSES),a),body,400);
+        createAddress(a,"invalid",body,400);
+        var first=createAddress(a,key,body,200);
+        var id=first.path("id").asText();
+        assertThat(first.path("isDefault").asBoolean()).isFalse();
+        assertThat(createAddress(a,key,body,200)).isEqualTo(first);
+        createAddress(a,key,address("不同收件人",false),409);
+        assertThat(data(send(as(get(ADDRESSES),b),null,200)).isEmpty()).isTrue();
+        var update=address("本人修改",true);update.put("version",1);
+        send(as(put(ADDRESSES+"/"+id),b),update,404);
+        send(as(delete(ADDRESSES+"/"+id),b),null,404);
+        var changed=data(send(as(put(ADDRESSES+"/"+id),a),update,200));
+        assertThat(changed.path("version").asInt()).isEqualTo(2);
+        send(as(put(ADDRESSES+"/"+id),a),update,409);
+        assertThat(createAddress(a,key,body,200)).isEqualTo(changed);
+        send(as(delete(ADDRESSES+"/"+id),a),null,200);
+        createAddress(a,key,body,410);
+        assertThat(data(send(as(get(ADDRESSES),a),null,200)).isEmpty()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT result_json FROM idempotency_record WHERE idempotency_key=?",String.class,key))
+            .contains(id).doesNotContain("测试收件人","13800000001","集成测试地址");
+        for (String field:List.of("recipient","phone","provinceCode","cityCode","districtCode","detail","isDefault")) {
+            var invalid=address("样例",true);invalid.remove(field);
+            createAddress(a,UUID.randomUUID().toString(),invalid,400);
+        }
+        var invalid=address("样例",false);invalid.put("phone","123");
+        createAddress(a,UUID.randomUUID().toString(),invalid,400);
+    }
+
+    @Test void concurrentDefaultAddressCreatesLeaveOneDefaultAndInvalidateDisplacedVersion() throws Exception {
+        String token=access(login("address-concurrent"));
+        var start=new java.util.concurrent.CountDownLatch(1);
+        var ready=new java.util.concurrent.CountDownLatch(2);
+        try (var pool=Executors.newFixedThreadPool(2)) {
+            var requests=new ArrayList<java.util.concurrent.Future<JsonNode>>();
+            for (String name:List.of("测试甲","测试乙")) requests.add(pool.submit(()->{
+                ready.countDown();start.await();
+                return createAddress(token,UUID.randomUUID().toString(),address(name,true),200);
+            }));
+            assertThat(ready.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();start.countDown();
+            for (var request:requests) request.get();
+        }
+        var items=data(send(as(get(ADDRESSES),token),null,200));
+        assertThat(items.size()).isEqualTo(2);
+        assertThat(items.get(0).path("isDefault").asBoolean()).isTrue();
+        assertThat(items.get(1).path("isDefault").asBoolean()).isFalse();
+        assertThat(items.get(1).path("version").asInt()).isEqualTo(2);
+        var promote=address("测试改回",true);promote.put("version",2);
+        send(as(put(ADDRESSES+"/"+items.get(1).path("id").asText()),token),promote,200);
+        send(as(delete(ADDRESSES+"/"+items.get(1).path("id").asText()),token),null,200);
+        var remaining=data(send(as(get(ADDRESSES),token),null,200));
+        assertThat(remaining.size()).isOne();
+        assertThat(remaining.get(0).path("isDefault").asBoolean()).isFalse();
+    }
+
     private String reauth(JsonNode login,String code) throws Exception {
         return data(send(as(post("/api/v1/auth/reauth/wechat"),access(login)),
             Map.of("code",code,"purpose","change_phone"),200)).path("reauthToken").asText();

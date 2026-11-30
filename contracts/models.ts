@@ -79,7 +79,21 @@ export interface Order extends Versioned { orderNo: string; kind: 'membership' |
 export interface VirtualPayment { paymentId: ID; channel: 'wechat_virtual'; expiresAt: DateTime; params: { mode: 'short_series_goods'; signData: string; paySig: string; signature: string } }
 export interface PaymentState { paymentId: ID; status: 'pending' | 'succeeded' | 'failed' | 'closed'; orderId: ID; providerRoute: 'wechat' | 'apple' | null }
 export interface Refund extends Versioned { orderId: ID; amountFen: number; reason: string; status: Exclude<RefundStatus, 'none'>; route: 'merchant' | 'apple'; instructions: string | null; rejectionReason: string | null }
-export interface AddressInput { recipient: string; phone: string; provinceCode: string; cityCode: string; districtCode: string; detail: string; isDefault: boolean }
+export interface AddressInput {
+  /** @maxLength 64 */
+  recipient: string;
+  /** @pattern ^1[3-9][0-9]{9}$ */
+  phone: string;
+  /** @pattern ^[0-9]{6}$ */
+  provinceCode: string;
+  /** @pattern ^[0-9]{6}$ */
+  cityCode: string;
+  /** @pattern ^[0-9]{6}$ */
+  districtCode: string;
+  /** @maxLength 256 */
+  detail: string;
+  isDefault: boolean;
+}
 export interface Address extends AddressInput, Versioned {}
 export interface Shipment extends Versioned { orderId: ID; carrierCode: string; carrierName: string; trackingNo: string; status: 'pending' | 'shipped' | 'in_transit' | 'delivered' | 'exception'; recipientMasked: string; phoneMasked: string; addressMasked: string; events: { time: DateTime; description: string; status: string }[]; lastSyncedAt: DateTime | null }
 export interface RewardRule extends Versioned { name: string; trigger: 'streak' | 'submission'; requiredDays: number | null; kind: 'physical' | 'course'; courseId: ID | null; physicalName: string | null; coverUrl: string; stockRemaining: number | null; startAt: DateTime; endAt: DateTime | null; perUserLimit: number; requiresReview: boolean; status: PublishStatus }

@@ -25,10 +25,15 @@ def ide(tool, action, **arguments):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--addresses', action='store_true', help='Verify shipping address CRUD across WeChat login sessions')
     modes.add_argument('--profile', action='store_true', help='Verify nickname edits across WeChat login sessions')
     modes.add_argument('--practice', action='store_true', help='Exercise timer sessions using real WeChat login')
     args = parser.parse_args()
-    if args.profile:
+    if args.addresses:
+        script = 'smoke_addresses.js'
+        name = 'addresses-real'
+        expected = dict(retried=True, relogin=True, updated=True, deleted=True)
+    elif args.profile:
         script = 'smoke_profile.js'
         name = 'profile-real'
         expected = dict(edited=True, retried=True, relogin=True, restored=True)

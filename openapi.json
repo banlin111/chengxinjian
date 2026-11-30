@@ -18638,21 +18638,27 @@
                 "type": "object",
                 "properties": {
                   "recipient": {
+                    "maxLength": 64,
                     "type": "string"
                   },
                   "phone": {
+                    "pattern": "^1[3-9][0-9]{9}$",
                     "type": "string"
                   },
                   "provinceCode": {
+                    "pattern": "^[0-9]{6}$",
                     "type": "string"
                   },
                   "cityCode": {
+                    "pattern": "^[0-9]{6}$",
                     "type": "string"
                   },
                   "districtCode": {
+                    "pattern": "^[0-9]{6}$",
                     "type": "string"
                   },
                   "detail": {
+                    "maxLength": 256,
                     "type": "string"
                   },
                   "isDefault": {
@@ -48419,21 +48425,27 @@
         "type": "object",
         "properties": {
           "recipient": {
+            "maxLength": 64,
             "type": "string"
           },
           "phone": {
+            "pattern": "^1[3-9][0-9]{9}$",
             "type": "string"
           },
           "provinceCode": {
+            "pattern": "^[0-9]{6}$",
             "type": "string"
           },
           "cityCode": {
+            "pattern": "^[0-9]{6}$",
             "type": "string"
           },
           "districtCode": {
+            "pattern": "^[0-9]{6}$",
             "type": "string"
           },
           "detail": {
+            "maxLength": 256,
             "type": "string"
           },
           "isDefault": {
@@ -48471,21 +48483,27 @@
         "type": "object",
         "properties": {
           "recipient": {
+            "maxLength": 64,
             "type": "string"
           },
           "phone": {
+            "pattern": "^1[3-9][0-9]{9}$",
             "type": "string"
           },
           "provinceCode": {
+            "pattern": "^[0-9]{6}$",
             "type": "string"
           },
           "cityCode": {
+            "pattern": "^[0-9]{6}$",
             "type": "string"
           },
           "districtCode": {
+            "pattern": "^[0-9]{6}$",
             "type": "string"
           },
           "detail": {
+            "maxLength": 256,
             "type": "string"
           },
           "isDefault": {

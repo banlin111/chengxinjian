@@ -50,6 +50,12 @@ public class CreateSnapshot {
         return snapshot(actor,operation,key,input,id -> {},create,false);
     }
 
+    @Transactional(propagation=Propagation.MANDATORY)
+    public JsonNode userSensitive(String actor,String operation,String key,Object input,Supplier<JsonNode> create) {
+        jdbc.queryForObject("SELECT id FROM app_user WHERE id=? FOR UPDATE",String.class,actor);
+        return snapshot(actor,operation,key,input,id -> {},create,true);
+    }
+
     private JsonNode snapshot(String actor,String operation,String key,Object input,
             Consumer<String> authorizeReplay,Supplier<JsonNode> create,boolean sensitive) {
         try {
