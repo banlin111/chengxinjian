@@ -20,3 +20,19 @@
 ## 验证入口
 
 在隔离 cxj_test 库运行完整集成测试；打包后通过 scripts/smoke_phone_reauth.py --addresses 在微信开发者工具使用真实微信登录。本探针新建一条非默认虚构地址、重试创建、登出重登、修改、删除并检查列表，避免影响已有默认设置。
+
+## 2026-11-30 验证证据
+
+| 层级 | 本批结果 |
+|---|---|
+| ① 实现 | 463211494a9555a5045394831ead3fd6ca0bb665，沿用地址簿四项接口，更新 TypeScript 字段校验说明及生成的 OpenAPI。与录制奖、积分、支付或发货无联动。 |
+| ② 自动测试 | H2、独立 MySQL 8.4 各 149 项全部通过，无跳过；覆盖跨用户隔离、创建幂等、删除后重放、过期版本、并发争默认地址。Python 10 项及 TypeScript、契约生成、OpenAPI 校验通过。 |
+| ③ 真实第三方开发联调 | 独立微信开发者工具经 wx.login、code2Session 获得会话，在本机打包服务及 cxj_test 完成新增、重试、重登回读、修改与删除。地址为虚构数据，未调用 COS、短信、支付、承运商。 |
+| ④ 隔离云机与 SSH | 运行镜像 cxj-api:4632114，数据迁移至 V18。源码、运行包与接口定义共 111 个文件校验通过；云容器与 IDE 联调使用的 JAR 哈希相同。SSH 隧道 readiness 为 UP，四项地址操作匿名均为 401。云端地址簿记录数为 0。迁移前后备份，恢复到独立演练库后核对 60 张表、V1～V18，源库校验一致。 |
+| ⑤ 公网 HTTPS | 本机直连 api.chengxinjian.com 的 443 超时，公网读写地址未验证。备案由甲方办理中。 |
+| ⑥ 正式前端及真机 | 前端分支 223b2ea 尚无独立收件地址页；本批已列接入文件和参数，未实测正式页面或真机。 |
+| ⑦ 上线验收 | 仍需正式隐私政策涵盖收件信息及保留期限、正式页面和真机验证。履约还缺地区字典与配送范围、显式地址确认、订单地址快照、发货及运单轨迹。 |
+
+隔离发布目录 /opt/cxj/releases/4632114。开发机证据在 server/target，包括 address-h2.log、address-mysql.log、addresses-real.json、address-cloud.json、address-restore.log。收件数据仅按业务需要返回给本人；本批没有提供管理员地址簿列表。
+
+实现提交的 [GitHub Actions](https://github.com/banlin111/chengxinjian/actions/runs/46340453966) 已完成，backend 和 contracts 均成功。后续纯文档提交不触发该代码工作流。
