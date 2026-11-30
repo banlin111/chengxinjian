@@ -380,7 +380,7 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 
 ### 11.1 HTTP 接口索引
 
-共 **234 个方法/路径组合**，均加 `/api/v1` 前缀。以下类型名在后面的完整类型定义中展开；自动生成的类型别名以 OpenAPI 内定义为准。回调与 WebSocket 见第8节及 SocketEvent。
+共 **237 个方法/路径组合**，均加 `/api/v1` 前缀。以下类型名在后面的完整类型定义中展开；自动生成的类型别名以 OpenAPI 内定义为准。回调与 WebSocket 见第8节及 SocketEvent。
 
 | 方法 | 路径 | 身份 | 查询 | 请求体 | data 返回值 |
 | --- | --- | --- | --- | --- | --- |
@@ -400,6 +400,7 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 | `PUT` | `/me/phone` | 已登录 | `—` | `{challengeId, code, reauthToken}` | `User` |
 | `PUT` | `/me/password` | 已登录 | `—` | `{newPassword, reauthToken}` | `OK` |
 | `POST` | `/me/wechat-binding` | 已登录 | `—` | `{code, reauthToken}` | `User` |
+| `GET` | `/me/agreement-consents` | 已登录 | `—` | `—` | `AgreementConsent[]` |
 | `GET` | `/me` | 已登录 | `—` | `—` | `User` |
 | `PUT` | `/me/profile` | 已登录 | `—` | `{nickname, avatarAssetId, version}` | `User` |
 | `PATCH` | `/me` | 已登录 | `—` | `{nickname, avatarAssetId, version}` | `User` |
@@ -526,8 +527,10 @@ join 同时校验账号、会员、直播状态，返回短效播放 URL、一�
 | `PUT` | `/admin/config/moderation` | 后台权限 | `—` | `ModerationConfig` | `ModerationConfig` |
 | `GET` | `/admin/config/features` | 后台权限 | `—` | `—` | `FeatureConfig` |
 | `PUT` | `/admin/config/features` | 后台权限 | `—` | `FeatureConfig` | `FeatureConfig` |
-| `GET` | `/admin/agreements` | 后台权限 | `—` | `—` | `Agreement[]` |
-| `POST` | `/admin/agreements` | 后台权限 | `—` | `Agreement` | `Agreement` |
+| `GET` | `/admin/agreements` | 后台权限 | `—` | `—` | `AdminAgreement[]` |
+| `POST` | `/admin/agreements` | 后台权限 | `—` | `{title, content, effectiveAt, type, version, testOnly}` | `AdminAgreement` |
+| `PUT` | `/admin/agreements/{type}/{version}` | 后台权限 | `—` | `{title, content, effectiveAt, revision}` | `AdminAgreement` |
+| `POST` | `/admin/agreements/{type}/{version}/publish` | 后台权限 | `—` | `{revision, approvalRef}` | `AdminAgreement` |
 | `GET` | `/admin/comments` | 后台权限 | `{status, page, pageSize, targetId}` | `—` | `Page<Comment>` |
 | `POST` | `/admin/comments/{id}/review` | 后台权限 | `—` | `ReviewDecision` | `Comment` |
 | `DELETE` | `/admin/comments/{id}` | 后台权限 | `—` | `Reason` | `OK` |
@@ -643,6 +646,8 @@ export type AccessPolicy = 'free' | 'member' | 'purchase' | 'member_or_purchase'
 export interface Access { allowed: boolean; reason: 'free' | 'trial' | 'member' | 'purchased' | 'locked'; trialSeconds: number; expiresAt: DateTime | null }
 export interface Money { amountFen: number; currency: 'CNY' }
 export interface AgreementRef { type: 'privacy' | 'user' | 'membership'; version: string }
+export interface AdminAgreement extends Agreement { id: ID; testOnly: boolean; published: boolean; revision: number; approvalRef: string | null }
+export interface AgreementConsent extends AgreementRef { title: string; testOnly: boolean; consentedAt: DateTime; requestId: string }
 export interface Agreement extends AgreementRef { title: string; content: string; effectiveAt: DateTime }
 export interface Capabilities { virtualPayment: boolean; physicalPayment: boolean; live: boolean; backgroundAudio: boolean; foregroundMixer: boolean; maxMixTracks: number; backgroundMix: 'none' | 'preset'; subscriptionMessages: boolean }
 export interface Bootstrap { contractVersion: string; serverTime: DateTime; timezone: 'Asia/Shanghai'; defaultTheme: Theme; themes: Theme[]; capabilities: Capabilities; agreements: AgreementRef[]; support: { phone: string | null; hours: string; wechatCustomerServiceEnabled: boolean }; practiceRules: { minTimerSeconds: number; maxTimerSeconds: number; checkinSeconds: number; ruleVersion: string }; subscriptionTemplates: { purpose: 'live' | 'membership_expiry'; templateId: string }[] }
@@ -827,6 +832,7 @@ export interface CoreApi {
   'PUT /me/phone': B<T.SmsProof & { reauthToken: string }, T.User>;
   'PUT /me/password': B<{ newPassword: string; reauthToken: string }, T.OK>;
   'POST /me/wechat-binding': B<{ code: string; reauthToken: string }, T.User>;
+  'GET /me/agreement-consents': R<T.AgreementConsent[]>;
   'GET /me': R<T.User>;
   'PUT /me/profile': B<{ nickname?: string; avatarAssetId?: T.ID; version?: number }, T.User>;
   'PATCH /me': B<{ nickname?: string; avatarAssetId?: T.ID; version?: number }, T.User>;
@@ -954,8 +960,10 @@ export interface CoreApi {
   'PUT /admin/config/moderation': B<T.ModerationConfig, T.ModerationConfig>;
   'GET /admin/config/features': R<T.FeatureConfig>;
   'PUT /admin/config/features': B<T.FeatureConfig, T.FeatureConfig>;
-  'GET /admin/agreements': R<T.Agreement[]>;
-  'POST /admin/agreements': B<T.Agreement, T.Agreement>;
+  'GET /admin/agreements': R<T.AdminAgreement[]>;
+  'POST /admin/agreements': B<T.Agreement & { testOnly?: boolean }, T.AdminAgreement>;
+  'PUT /admin/agreements/{type}/{version}': B<{ title: string; content: string; effectiveAt: T.DateTime; revision: number }, T.AdminAgreement>;
+  'POST /admin/agreements/{type}/{version}/publish': B<{ revision: number; approvalRef?: string }, T.AdminAgreement>;
   'GET /admin/comments': Q<T.ModerationQueueQuery & { targetId?: T.ID }, T.Page<T.Comment>>;
   'POST /admin/comments/{id}/review': B<T.ReviewDecision, T.Comment>;
   'DELETE /admin/comments/{id}': B<T.Reason, T.OK>;

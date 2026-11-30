@@ -13,7 +13,7 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     environment:
-      SPRING_PROFILES_ACTIVE: mysql,prod
+      SPRING_PROFILES_ACTIVE: mysql,prod,staging-agreements
       DB_URL: jdbc:mysql://mysql:3306/chengxinjian?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
       DB_USERNAME: chengxinjian
       DB_PASSWORD: ${DB_PASSWORD:?Set the database password}

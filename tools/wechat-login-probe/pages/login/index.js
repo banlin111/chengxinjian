@@ -44,7 +44,7 @@ Page({
   fixtureEnded() { if (this.fixtureRun) this.fixtureRun.finish() },
   fixtureFailed() { if (this.fixtureRun) this.fixtureRun.finish('VIDEO_FIXTURE_DECODE_FAILED') },
   setBackendPort(port) {
-    if (tokens || ![18080, 18083].includes(port)) throw new Error('LOCAL_TEST_PORT_REQUIRED')
+    if (tokens || ![18080, 18081, 18083].includes(port)) throw new Error('LOCAL_TEST_PORT_REQUIRED')
     BASE = 'http://127.0.0.1:' + port + '/api/v1'
     agreements = null
     this.setData({ backendPort: port, consented: false })
@@ -57,6 +57,8 @@ Page({
     finally { this.setData({ busy: false }) }
   },
   readAgreements() { return this.run(async () => {
+    agreements = null
+    this.setData({ consented: false, status: '正在读取当前协议' })
     const privacy = await request('/agreements/privacy')
     const user = await request('/agreements/user')
     agreements = [privacy, user].map(a => ({ type: a.type, version: a.version }))
@@ -65,9 +67,22 @@ Page({
   login() { return this.run(async () => {
     if (!this.data.consented || !agreements) throw new Error('AGREEMENT_REQUIRED')
     const code = await new Promise((resolve, reject) => wx.login({ success(r) { r.code ? resolve(r.code) : reject(new Error('WX_LOGIN_NO_CODE')) }, fail() { reject(new Error('WX_LOGIN_FAILED')) } }))
-    const result = await request('/auth/wechat/login', 'POST', { code, agreements })
+    let result
+    try { result = await request('/auth/wechat/login', 'POST', { code, agreements }) }
+    catch (e) {
+      if (e.message === 'AGREEMENT_VERSION_CHANGED') {
+        agreements = null
+        this.setData({ consented: false })
+      }
+      throw e
+    }
     tokens = { accessToken: result.accessToken, refreshToken: result.refreshToken }
     this.setData({ loggedIn: true, status: '真实登录成功；新用户：' + result.isNewUser + '；手机号待绑定：' + result.phoneBindingRequired })
+  }) },
+  readConsents() { return this.run(async () => {
+    const history = await request('/me/agreement-consents', 'GET', undefined, true)
+    this.setData({ consentHistory: history.map(row => ({ key: row.type + '/' + row.version, type: row.type, version: row.version, time: row.consentedAt,
+      testOnly: row.testOnly })), status: '已读取本人协议确认记录' })
   }) },
   readMe() { return this.run(async () => {
     const me = await request('/me', 'GET', undefined, true)
@@ -111,6 +126,7 @@ Page({
     if (!tokens) throw new Error('UNAUTHENTICATED')
     await request('/auth/logout', 'POST', { refreshToken: tokens.refreshToken }, true)
     tokens = null
-    this.setData({ loggedIn: false, status: '退出成功' })
+    agreements = null
+    this.setData({ loggedIn: false, consented: false, consentHistory: [], status: '退出成功' })
   }) }
 })

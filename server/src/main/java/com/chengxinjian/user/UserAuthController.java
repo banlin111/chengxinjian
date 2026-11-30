@@ -38,6 +38,8 @@ public class UserAuthController {
     ApiResponse<AdminAuthController.OK> logout(@AuthenticationPrincipal UserPrincipal principal,@Valid @RequestBody AdminAuthController.RefreshInput input) {
         sessions.logout(principal,input.refreshToken()); return ApiResponse.ok(new AdminAuthController.OK(true));
     }
+    @GetMapping("/me/agreement-consents")
+    ApiResponse<java.util.List<Consent>> consentHistory(@AuthenticationPrincipal UserPrincipal principal) {return ApiResponse.ok(agreements.history(principal.id()));}
     @GetMapping("/me")
     ApiResponse<User> me(@AuthenticationPrincipal UserPrincipal principal) { return ApiResponse.ok(users.profile(principal.id())); }
     @PatchMapping("/me")

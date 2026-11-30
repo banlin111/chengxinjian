@@ -23,6 +23,7 @@ export interface CoreApi {
   'PUT /me/phone': B<T.SmsProof & { reauthToken: string }, T.User>;
   'PUT /me/password': B<{ newPassword: string; reauthToken: string }, T.OK>;
   'POST /me/wechat-binding': B<{ code: string; reauthToken: string }, T.User>;
+  'GET /me/agreement-consents': R<T.AgreementConsent[]>;
   'GET /me': R<T.User>;
   'PUT /me/profile': B<{ nickname?: string; avatarAssetId?: T.ID; version?: number }, T.User>;
   'PATCH /me': B<{ nickname?: string; avatarAssetId?: T.ID; version?: number }, T.User>;
@@ -150,8 +151,10 @@ export interface CoreApi {
   'PUT /admin/config/moderation': B<T.ModerationConfig, T.ModerationConfig>;
   'GET /admin/config/features': R<T.FeatureConfig>;
   'PUT /admin/config/features': B<T.FeatureConfig, T.FeatureConfig>;
-  'GET /admin/agreements': R<T.Agreement[]>;
-  'POST /admin/agreements': B<T.Agreement, T.Agreement>;
+  'GET /admin/agreements': R<T.AdminAgreement[]>;
+  'POST /admin/agreements': B<T.Agreement & { testOnly?: boolean }, T.AdminAgreement>;
+  'PUT /admin/agreements/{type}/{version}': B<{ title: string; content: string; effectiveAt: T.DateTime; revision: number }, T.AdminAgreement>;
+  'POST /admin/agreements/{type}/{version}/publish': B<{ revision: number; approvalRef?: string }, T.AdminAgreement>;
   'GET /admin/comments': Q<T.ModerationQueueQuery & { targetId?: T.ID }, T.Page<T.Comment>>;
   'POST /admin/comments/{id}/review': B<T.ReviewDecision, T.Comment>;
   'DELETE /admin/comments/{id}': B<T.Reason, T.OK>;

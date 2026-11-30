@@ -11,6 +11,7 @@ public final class UserModels {
     public enum Theme { paper, turquoise, forest }
     public record AgreementRef(@NotNull AgreementType type, @NotBlank @Size(max=64) String version) {}
     public record Agreement(AgreementType type, String version, String title, String content, Instant effectiveAt) {}
+    public record Consent(AgreementType type,String version,String title,boolean testOnly,Instant consentedAt,String requestId) {}
     public record WxLogin(@NotBlank @Size(max=256) String code, @NotNull @Size(max=3) List<@NotNull @Valid AgreementRef> agreements) {}
     public record Membership(boolean active, String planId, String planName, Instant startsAt, Instant expiresAt, boolean lifetime) {}
     public record User(String id, String nickname, String avatarUrl, String phoneMasked, boolean hasPassword,

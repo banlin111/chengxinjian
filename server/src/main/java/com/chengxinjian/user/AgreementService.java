@@ -24,12 +24,11 @@ public class AgreementService {
         if (version!=null && (version.isBlank() || version.length()>64)) { throw BusinessException.invalid("协议版本不正确"); }
         var rows=jdbc.query("""
             SELECT * FROM agreement_version WHERE agreement_type=? AND published=TRUE AND effective_at<=?
-            AND (test_only=FALSE OR ?=TRUE)
-            """+(version==null ? " ORDER BY effective_at DESC, version DESC" : " AND version=?"),
+            """+visibility()+(version==null ? " ORDER BY effective_at DESC, version DESC LIMIT 1" : " AND version=?"),
             (rs,n)->new Agreement(AgreementType.valueOf(rs.getString("agreement_type")),rs.getString("version"),
                 rs.getString("title"),rs.getString("content"),rs.getTimestamp("effective_at").toInstant()),
-            version==null ? new Object[]{type.name(),Timestamp.from(clock.instant()),local()} :
-                new Object[]{type.name(),Timestamp.from(clock.instant()),local(),version});
+            version==null ? new Object[]{type.name(),Timestamp.from(clock.instant())} :
+                new Object[]{type.name(),Timestamp.from(clock.instant()),version});
         if (rows.isEmpty()) {
             if (version!=null) { throw BusinessException.notFound(); }
             throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE,"AGREEMENTS_UNAVAILABLE","当前协议尚未配置，请稍后再试");
@@ -60,5 +59,19 @@ public class AgreementService {
                 userId,agreement.type().name(),agreement.version(),Timestamp.from(clock.instant()),Objects.requireNonNullElse(MDC.get("requestId"),"system"));
         }
     }
-    private boolean local() { return environment.acceptsProfiles(Profiles.of("local")); }
+    public List<Consent> history(String userId) {
+        return jdbc.query("""
+            SELECT c.agreement_type,c.agreement_version,v.title,v.test_only,c.consented_at,c.request_id
+            FROM user_agreement_consent c JOIN agreement_version v
+              ON v.agreement_type=c.agreement_type AND v.version=c.agreement_version
+            WHERE c.user_id=? ORDER BY c.consented_at DESC,c.agreement_type,c.agreement_version
+            """,(r,n)->new Consent(AgreementType.valueOf(r.getString(1)),r.getString(2),r.getString(3),r.getBoolean(4),
+            r.getTimestamp(5).toInstant(),r.getString(6)),userId);
+    }
+    boolean preview() {return environment.acceptsProfiles(Profiles.of("staging-agreements"));}
+    boolean local() {return environment.acceptsProfiles(Profiles.of("local & !prod"));}
+    private String visibility() {
+        if (preview()) return " AND test_only=TRUE";
+        return local()?"":" AND test_only=FALSE";
+    }
 }

@@ -459,6 +459,57 @@ class UserIntegrationTest {
         send(get("/api/v1/agreements/privacy?version=future"),null,404);
         assertThat(data(send(get("/api/v1/agreements/privacy"),null,200)).get("title").asText()).contains("仅本地测试");
     }
+    @Test void adminDraftPublicationFreezesTextAndRecordsConsentPerUserAndVersion() throws Exception {
+        jdbc.update("UPDATE admin_account SET data_scope='all' WHERE username='integration-admin'");
+        String admin=access(data(send(post("/api/v1/admin/auth/login"),Map.of("username","integration-admin","password","integration-password-12345",
+            "captchaTicket","integration-captcha-ticket-12345"),200)));
+        String base="/api/v1/admin/agreements",version="test-"+UUID.randomUUID(),path=base+"/privacy/"+version;
+        var draft=json.createObjectNode().put("type","privacy").put("version",version).put("title","【仅供测试】隐私文本")
+            .put("content","初稿").put("effectiveAt",clock.instant().minusSeconds(5).toString()).put("testOnly",true);
+        send(as(get(base),admin),null,403);
+        jdbc.update("INSERT INTO admin_role_permission VALUES ('role-content-manager','agreements:manage')");
+        try {
+            String old=access(login("initial"));
+            var key=UUID.randomUUID().toString();
+            var created=data(send(as(post(base).header("Idempotency-Key",key),admin),draft,200));
+            assertThat(data(send(as(post(base).header("Idempotency-Key",key),admin),draft,200))).isEqualTo(created);
+            assertThat(created.path("published").asBoolean()).isFalse();
+            send(as(post(base).header("Idempotency-Key",UUID.randomUUID()),admin),draft,409);
+            send(get("/api/v1/agreements/privacy").param("version",version),null,404);
+            var edit=Map.of("revision",1,"title","【仅供测试】隐私文本","content","审核后的测试正文","effectiveAt",draft.path("effectiveAt").asText());
+            send(as(put(path),admin),edit,200);
+            send(as(put(path),admin),Map.of("revision",1,"title","【仅供测试】另一份","content","并发改稿","effectiveAt",draft.path("effectiveAt").asText()),409);
+            send(as(post(path+"/publish").header("Idempotency-Key",UUID.randomUUID()),admin),Map.of("revision",2),403);
+            jdbc.update("INSERT INTO admin_role_permission VALUES ('role-content-manager','agreements:publish')");
+            send(as(post(path+"/publish").header("Idempotency-Key",UUID.randomUUID()),admin),Map.of("revision",1),409);
+            var published=data(send(as(post(path+"/publish").header("Idempotency-Key",UUID.randomUUID()),admin),Map.of("revision",2),200));
+            assertThat(published.path("published").asBoolean()).isTrue();
+            assertThat(data(send(get("/api/v1/agreements/privacy"),null,200)).path("content").asText()).isEqualTo("审核后的测试正文");
+            send(as(put(path),admin),edit,409);
+            send(post("/api/v1/auth/wechat/login"),Map.of("code","changed","agreements",refs()),409);
+            send(post("/api/v1/auth/wechat/login"),Map.of("code","missing","agreements",List.of()),400);
+            var ref=List.of(Map.of("type","privacy","version",version));
+            send(post("/api/v1/auth/wechat/login"),Map.of("code","renewed","agreements",ref),200);
+            var history=data(send(as(get("/api/v1/me/agreement-consents"),old),null,200));
+            assertThat(history.size()).isEqualTo(3);
+            send(post("/api/v1/auth/wechat/login"),Map.of("code","repeat","agreements",List.of()),200);
+            assertThat(data(send(as(get("/api/v1/me/agreement-consents"),old),null,200))).isEqualTo(history);
+            var production=new AgreementService(jdbc,clock,new MockEnvironment());
+            assertThatThrownBy(()->production.get(UserModels.AgreementType.privacy,version)).isInstanceOf(BusinessException.class);
+            var official=draft.deepCopy().put("version",version+"-formal").put("testOnly",false).put("title","待批准草案");
+            send(as(post(base).header("Idempotency-Key",UUID.randomUUID()),admin),official,200);
+            send(as(post(path+"-formal/publish").header("Idempotency-Key",UUID.randomUUID()),admin),Map.of("revision",1,"approvalRef","隔离模拟"),409);
+            var preview=new MockEnvironment();preview.setActiveProfiles("mysql","prod","staging-agreements");
+            assertThat(new AgreementService(jdbc,clock,preview).get(UserModels.AgreementType.privacy,null).version()).isEqualTo(version);
+            send(get("/api/v1/me/agreement-consents"),null,401);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE target_id=? AND action='agreement.publish-test'",Integer.class,created.get("id").asText())).isOne();
+        } finally {
+            jdbc.update("DELETE FROM admin_role_permission WHERE role_id='role-content-manager' AND permission_code IN ('agreements:manage','agreements:publish')");
+            jdbc.update("DELETE FROM user_agreement_consent WHERE agreement_version=?",version);
+            jdbc.update("DELETE FROM agreement_version WHERE version IN (?,?)",version,version+"-formal");
+        }
+    }
+
     @Test void malformedRequestsAndProviderFailuresHaveNoPartialWrites() throws Exception {
         for (String raw:List.of("{\"code\":1,\"agreements\":[]}","{\"code\":\"a\",\"code\":\"b\",\"agreements\":[]}","{\"code\":\"a\",\"agreements\":[]} {}","{\"code\":\"a\",\"agreements\":[],\"openid\":\"fake\"}")) {
             mvc.perform(post("/api/v1/auth/wechat/login").contentType(MediaType.APPLICATION_JSON).content(raw)).andExpect(status().isBadRequest());

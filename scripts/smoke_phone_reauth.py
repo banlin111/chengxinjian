@@ -25,11 +25,16 @@ def ide(tool, action, **arguments):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--agreements', action='store_true', help='Verify published test agreement revisions and consent history')
     modes.add_argument('--addresses', action='store_true', help='Verify shipping address CRUD across WeChat login sessions')
     modes.add_argument('--profile', action='store_true', help='Verify nickname edits across WeChat login sessions')
     modes.add_argument('--practice', action='store_true', help='Exercise timer sessions using real WeChat login')
     args = parser.parse_args()
-    if args.addresses:
+    if args.agreements:
+        from smoke_agreement_versions import Operator
+        operator = Operator()
+        name = 'agreements-real'
+    elif args.addresses:
         script = 'smoke_addresses.js'
         name = 'addresses-real'
         expected = dict(retried=True, relogin=True, updated=True, deleted=True)
@@ -54,6 +59,8 @@ def main():
     env.update(load_private(ROOT / '.env.wechat.local', WX_KEYS))
     env.update(DB_URL=db['TEST_DB_URL'], DB_USERNAME=db['TEST_DB_USERNAME'], DB_PASSWORD=db['TEST_DB_PASSWORD'],
                SERVER_PORT='18083', SPRING_PROFILES_ACTIVE='local,mysql', MEDIA_WORKER_ENABLED='false')
+    if args.agreements:
+        env.update(operator.environment())
     java = next((ROOT.parent / '.tools').glob('jdk-*/Contents/Home/bin/java'))
     target = ROOT / 'server/target'
     jar = target / 'server-0.1.0-SNAPSHOT.jar'
@@ -81,10 +88,13 @@ def main():
             path = ide('wechat_automator', 'page_data', expected_path='pages/login/index').get('path')
             if path != 'pages/login/index':
                 raise RuntimeError('Unexpected probe page')
-            result = ide('wechat_automator', 'evaluate',
-                         fn_source=(ROOT / 'scripts' / script).read_text()).get('result')
-            if result != expected:
-                raise RuntimeError(name + ' checks failed')
+            if args.agreements:
+                expected=operator.exercise(db,ide)
+            else:
+                result = ide('wechat_automator', 'evaluate',
+                             fn_source=(ROOT / 'scripts' / script).read_text()).get('result')
+                if result != expected:
+                    raise RuntimeError(name + ' checks failed')
             evidence = dict(expected, logout=True, jarSha256=hashlib.sha256(jar.read_bytes()).hexdigest())
             (target / (name + '.json')).write_text(json.dumps(evidence, indent=2))
             print(name + ' and logout verified')

@@ -19,6 +19,8 @@ export type AccessPolicy = 'free' | 'member' | 'purchase' | 'member_or_purchase'
 export interface Access { allowed: boolean; reason: 'free' | 'trial' | 'member' | 'purchased' | 'locked'; trialSeconds: number; expiresAt: DateTime | null }
 export interface Money { amountFen: number; currency: 'CNY' }
 export interface AgreementRef { type: 'privacy' | 'user' | 'membership'; version: string }
+export interface AdminAgreement extends Agreement { id: ID; testOnly: boolean; published: boolean; revision: number; approvalRef: string | null }
+export interface AgreementConsent extends AgreementRef { title: string; testOnly: boolean; consentedAt: DateTime; requestId: string }
 export interface Agreement extends AgreementRef { title: string; content: string; effectiveAt: DateTime }
 export interface Capabilities { virtualPayment: boolean; physicalPayment: boolean; live: boolean; backgroundAudio: boolean; foregroundMixer: boolean; maxMixTracks: number; backgroundMix: 'none' | 'preset'; subscriptionMessages: boolean }
 export interface Bootstrap { contractVersion: string; serverTime: DateTime; timezone: 'Asia/Shanghai'; defaultTheme: Theme; themes: Theme[]; capabilities: Capabilities; agreements: AgreementRef[]; support: { phone: string | null; hours: string; wechatCustomerServiceEnabled: boolean }; practiceRules: { minTimerSeconds: number; maxTimerSeconds: number; checkinSeconds: number; ruleVersion: string }; subscriptionTemplates: { purpose: 'live' | 'membership_expiry'; templateId: string }[] }
