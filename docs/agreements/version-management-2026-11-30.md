@@ -29,3 +29,19 @@
 本机隔离 MySQL、微信开发身份与独立开发者工具工程可运行 scripts/smoke_phone_reauth.py --agreements。该探针使用本次临时的测试协议维护员，通过 HTTP 新建、修改、发布三个测试版本。自动化在开发者工具选择测试确认，验证换版后的旧勾选失效、重新确认及再次登录后的首次时间。结束后只清理本次本机测试版本和临时角色。
 
 通过服务器私有配置和 SSH 隧道连接的云端测试入口为 scripts/smoke_staging_agreements.py --confirm-test-login。该探针限于明确标注测试的两份协议，使用开发者身份，结束后退出会话，云端保留同意证据。运行这两项验证前须按项目配置 WECHAT_MCP_PYTHON、WECHAT_MCP_WRAPPER。独立工程模拟操作与正式小程序人工真机验收分别记录。
+
+## 本批验证记录
+
+| 层级 | 2026-11-30 实测结果 |
+|---|---|
+| ① 代码与配置 | 54bb147c3419839fd173e08722d8733c017fb8cb。后台草稿、发布冻结、定时生效和同意证据回读已接通。保留已有用户最初确认记录；测试机的正式发布关闭。 |
+| ② 自动测试 | H2 与独立 MySQL 8.4 各 153 项通过，零跳过。覆盖草稿隐藏、版本冲突、发布权限、已发布正文冻结、登录换版重签、同意去重、隔离环境与生产可见性。Python 10 项、TypeScript、237 项契约与 OpenAPI 校验通过。 |
+| ③ 真实第三方开发联调 | 独立微信开发者工具使用真实 wx.login/code2Session。在本机隔离库，临时测试管理员通过 HTTP 新建、修改、发布测试版本；测试专用角色创建正式稿被拒。自动化触发测试勾选，旧隐私版本被拒，重读后重新确认。两份初始同意和一次换版共留存三条证据，再登录保留原时间。本机管理员使用本地测试验证码。 |
+| ④ 隔离云机与 SSH | 镜像 cxj-api:54bb147、数据库 V22，123 个发布文件校验一致。两份公开协议从 503 恢复为 200，均标注测试。按项目负责人本次授权，现有开发微信身份仅配置在测试后端。通过 18081 隧道以真实开发身份确认、登录、回读、退出并再次登录；云库 privacy 和 user 各一条同意记录，首次时间保持，正式发布版本 0 条。cxj_staging_owner 的独立角色只新增两项测试权限，未扩大其他账号权限。云端管理员验证码模式为 unavailable，尚未实测该账号通过云端管理登录来编辑。 |
+| ⑤ 公网 HTTPS | 从开发机直连 api.chengxinjian.com:443 超时。 |
+| ⑥ 正式前端及微信真机 | 前端分支 223b2ea 的传输层仍为只读，待接登录确认 UI。独立开发者工具工程已编译和联调，正式小程序和微信真机尚未验证。 |
+| ⑦ 上线验收 | 尚未验收。仍需甲方定稿与批准记录、主体和联系渠道、正式页面接入、公网 HTTPS 与微信真机验收。独立工程的自动化测试同意仅用于本次开发身份和测试版本。 |
+
+开发机证据在 server/target，包括 agreement-before.log、agreement-h2-final.log、agreement-mysql-final.log、agreements-real.json、agreements-staging-real.json、agreement-cloud.json、agreement-grant.log、agreement-restore.log 与 agreement-ci.log。
+
+测试机迁移前后备份已拉回校验；V22 备份在临时库恢复，比对 63 张表和 V1～V22 迁移记录，源库一致。实现提交对应的 backend、contracts 均成功。[GitHub Actions](https://github.com/banlin111/chengxinjian/actions/runs/46345205370)
