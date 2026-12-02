@@ -58,6 +58,9 @@ function postEvent(kind: PlaybackEvent['kind']) {
     }
   }).catch(cause => { if (ticket.value?.playbackId === t.playbackId) failed(cause); });
 }
+function videoTime(event: Event) {
+  timeUpdate((event as CustomEvent<{ currentTime: number }>).detail?.currentTime);
+}
 function timeUpdate(value: number) {
   if (!ticket.value || !Number.isFinite(value) || value < 0) return;
   const now = Date.now();
@@ -200,7 +203,7 @@ defineExpose({ hide, show });
       <view v-else-if="ticket">
         <video v-if="ticket.mediaKind === 'video'" id="lesson-video" class="media"
           :key="ticket.url" :src="ticket.url" :initial-time="startPosition" :autoplay="autoPlay" controls
-          @play="onPlay" @pause="onPause" @ended="onEnded" @timeupdate="timeUpdate($event.detail.currentTime)"
+          @play="onPlay" @pause="onPause" @ended="onEnded" @timeupdate="videoTime"
           @error="mediaError" />
         <button v-else @click="changeAudioPlayback">{{ playing ? '暂停音频' : '播放音频' }}</button>
         <text class="message">{{ clock(current) }} / {{ clock(ticket.durationSeconds) }}</text>
