@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import PlayerScene from '../../components/PlayerScene.vue';
 import { usePlayerTransition } from '../../composables/usePlayerTransition';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import { onShow, onHide } from '@dcloudio/uni-app';
+import { config } from '../../config';
+import TimerPractice from '../../components/TimerPractice.vue';
+const visible = ref(true);
+onShow(() => { visible.value = true; });
+onHide(() => { visible.value = false; });
 import { sampleCourses } from '../../services/home';
 
 import MotionButton from '../../components/MotionButton.vue';
@@ -23,7 +29,8 @@ function startPractice() {
     custom-style="height:0;background:transparent;" @beforeleave="closePlayer" />
   <!-- #endif -->
 
-<ScreenFrame :screen="10" primary gradient>
+<TimerPractice v-if="!config.useMock" class="live-timer" :visible="visible" />
+<ScreenFrame v-else :screen="10" primary gradient>
 
 <view class="u-z-20 u-px-5 screen-content relative" style="padding-top:calc(var(--top) + 0px)">
 <view class="u-text-_20px_ u-font-bold">练习 · 打卡</view>

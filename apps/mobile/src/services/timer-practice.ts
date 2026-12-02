@@ -1,0 +1,63 @@
+import type { Page, Practice, PracticeEvent, PracticeStart, PracticeStats, User } from '../../../../contracts/models';
+import { config } from '../config';
+import { operationId } from './course-session';
+import { ApiError, get, request } from './http';
+
+type Write = { key: string; path: string; data: PracticeStart | PracticeEvent };
+type Journal = { id?: string; pending?: Write };
+const sessions = '/practice/sessions';
+
+export async function timerAccount() {
+  const user = await get<User>('/me');
+  const key = 'cxj:timer:' + config.apiBase + ':' + user.id;
+  const journal = (): Journal => uni.getStorageSync(key) || {};
+  const save = (state: Journal) => uni.setStorageSync(key, state);
+  const detail = (id: string) => get<Practice>(sessions + '/' + id);
+
+  async function send(write: Write) {
+    const state = journal();
+    save({ ...state, pending: write });
+    try {
+      const result = await request<Practice>('POST', write.path, write.data, write.key);
+      save({ id: result.id });
+      return result;
+    } catch (error) {
+      // A missing response can mean that the server already committed. Keep the entire request for replay.
+      if (error instanceof ApiError && [400, 403, 404, 409].includes(error.status)) {
+        save({ id: error.status === 404 ? undefined : state.id });
+      }
+      throw error;
+    }
+  }
+  return {
+    async restore() {
+      const state = journal();
+      const id = state.pending ? (await send(state.pending)).id : state.id;
+      return id ? detail(id) : null;
+    },
+    select(id: string) { save({ id }); },
+    start(seconds: number) {
+      return send({ key: operationId(), path: sessions, data: { kind: 'timer', plannedSeconds: seconds, tracks: [] } });
+    },
+    event(timer: Practice, action: PracticeEvent['action'], at: number, seconds: number) {
+      return send({ key: operationId(), path: sessions + '/' + timer.id + '/events',
+        data: { sequence: timer.version, eventId: operationId(), action, occurredAt: new Date(at).toISOString(), activeDeltaSeconds: seconds } });
+    },
+    detail,
+  };
+}
+
+export function timerHistory(page: number) {
+  return get<Page<Practice>>('/me/practice/sessions?pageSize=10&page=' + page);
+}
+export function todayStats() {
+  const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  return get<PracticeStats>('/me/practice/stats?from=' + day + '&to=' + day);
+}
+
+// Lifecycle callbacks from an outgoing page and its replacement can overlap.
+let tail: Promise<unknown> = Promise.resolve();
+export function inTimerOrder(task: () => Promise<void>) {
+  tail = tail.then(task, task);
+  return tail;
+}
