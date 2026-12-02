@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { demoMediaUrl } from '../../services/media-origin';
 import PlayerScene from '../../components/PlayerScene.vue';
 import { usePlayerTransition } from '../../composables/usePlayerTransition';
 
@@ -112,7 +113,7 @@ function purchasePreview() {
 
   <ScreenFrame v-if="!config.useMock" :screen="4">
     <view v-if="published" class="course-hero" aria-hidden="true">
-      <image class="course-hero-image" mode="aspectFill" :src="published.coverUrl" /><view class="course-hero-shade" />
+      <image class="course-hero-image" mode="aspectFill" :src="demoMediaUrl(published.coverUrl)" /><view class="course-hero-shade" />
     </view>
     <view class="course-detail-content screen-content">
       <template v-if="published">

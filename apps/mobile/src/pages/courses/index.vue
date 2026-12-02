@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { demoMediaUrl } from '../../services/media-origin';
 import { computed, ref } from 'vue';
 import ScreenFrame from '../../components/ScreenFrame.vue';
 import MotionButton from '../../components/MotionButton.vue';
@@ -66,7 +67,7 @@ function openCourse(item: Pick<CoursePreview, 'id'>) { navigate(`/pages/course-d
         </view>
         <view class="course-list" aria-live="polite">
           <MotionButton v-for="item in published" :key="item.id" class="course-row" :busy="navigating" :aria-label="item.title" @click="openCourse(item)">
-            <image class="course-cover" :src="item.coverUrl" mode="aspectFill" />
+            <image class="course-cover" :src="demoMediaUrl(item.coverUrl)" mode="aspectFill" />
             <view class="course-copy">
               <text class="course-row-title">{{ item.title }}</text><text class="course-summary">{{ item.summary }}</text>
               <text class="course-meta">{{ courseAccessLabel(item) }} · {{ item.lessonCount }} 节 · {{ durationLabel(item.totalSeconds) }}</text>

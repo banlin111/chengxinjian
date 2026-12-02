@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { demoMediaUrl } from '../../services/media-origin';
 import { ref } from 'vue';
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import type { Course, Home } from '../../../../../contracts/models';
@@ -140,7 +141,7 @@ onLoad(reload);
           :aria-label="home.recommendedCourses[0].title"
           @click="openCourse(home.recommendedCourses[0], '#home-hero-cover')">
           <view id="home-hero-cover" class="hero-image-wrap">
-            <image class="hero-image" :src="home.recommendedCourses[0].coverUrl" mode="aspectFill" />
+            <image class="hero-image" :src="demoMediaUrl(home.recommendedCourses[0].coverUrl)" mode="aspectFill" />
             <view v-if="home.recommendedCourses[0].accessPolicy !== 'free'" class="vip">
               <image v-if="config.useMock" class="crown-icon" src="/static/ui/crown.svg" /><text>{{ config.useMock ? 'VIP' : courseAccessLabel(home.recommendedCourses[0]) }}</text>
             </view>
@@ -168,7 +169,7 @@ onLoad(reload);
               class="mini-card" feedback="card" :disabled="navigating"
               @click="openCourse(course, `#home-weekly-${index}`)">
               <view :id="`home-weekly-${index}`" class="mini-image-wrap">
-                <image class="mini-image" :src="course.coverUrl" mode="aspectFill" />
+                <image class="mini-image" :src="demoMediaUrl(course.coverUrl)" mode="aspectFill" />
                 <view v-if="course.accessPolicy !== 'free'" class="vip small-vip">
                   <image v-if="config.useMock" class="crown-icon" src="/static/ui/crown.svg" /><text>{{ config.useMock ? 'VIP' : courseAccessLabel(course) }}</text>
                 </view>

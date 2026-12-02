@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { demoMediaUrl } from '../../services/media-origin';
 import { computed, ref } from 'vue';
 import { onHide, onLoad, onReady } from '@dcloudio/uni-app';
 import ScreenFrame from '../../components/ScreenFrame.vue';
@@ -80,7 +81,7 @@ function cancel() { focused.value = false; uni.hideKeyboard(); backScreen(); }
         <text class="search-results-title">“{{ submitted }}”的课程</text>
         <MotionButton v-for="course in courses" :key="course.id" class="search-result-card" :busy="navigating" :aria-label="course.title"
           @click="navigate('/pages/course-detail/index?courseId=' + encodeURIComponent(course.id))">
-          <image class="result-cover" :src="course.coverUrl" mode="aspectFill" />
+          <image class="result-cover" :src="demoMediaUrl(course.coverUrl)" mode="aspectFill" />
           <view class="result-copy"><text class="result-title">{{ course.title }}</text><text class="result-meta">{{ courseAccessLabel(course) }} · {{ course.lessonCount }} 节</text></view>
         </MotionButton>
         <text v-if="loading" class="search-note">正在搜索…</text>
