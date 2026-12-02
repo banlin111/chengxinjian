@@ -8,6 +8,7 @@ services:
     restart: unless-stopped
     volumes:
       - /var/lib/cxj/course-demo/flower-observation:/run/cxj-course-demo:ro
+      - /var/lib/cxj/practice-demo:/run/cxj-practice-demo:ro
     read_only: true
     tmpfs:
       - /tmp:size=1536m,mode=1777
@@ -16,6 +17,7 @@ services:
     cap_drop: [ALL]
     environment:
       SPRING_PROFILES_ACTIVE: mysql,prod,staging-agreements
+      APP_DEMO_AUDIO_ENABLED: ${DEMO_AUDIO_ENABLED:-false}
       APP_DEMO_COURSE_ENABLED: ${DEMO_COURSE_ENABLED:-false}
       DB_URL: jdbc:mysql://mysql:3306/chengxinjian?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
       DB_USERNAME: chengxinjian

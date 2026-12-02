@@ -174,8 +174,8 @@ public class LessonPlayback {
             });
     }
     private Ticket issue(String id,String op,String key,Source source,Instant expiry,int position) {
-        String url = StagingCourseMedia.OBJECT_KEY.equals(source.key())
-            ? demoMedia.orElseThrow(() -> new BusinessException(HttpStatus.SERVICE_UNAVAILABLE,"MEDIA_UNAVAILABLE","演示媒资暂不可用")).issue(id,op,key)
+        String url = StagingCourseMedia.handles(source.key())
+            ? demoMedia.orElseThrow(() -> new BusinessException(HttpStatus.SERVICE_UNAVAILABLE,"MEDIA_UNAVAILABLE","演示媒资暂不可用")).issue(source.key(),id,op,key)
             : storage.preview(source.key(),expiry);
         var ticket=new Ticket(id,url,expiry,source.seconds(),position,source.access(),source.mediaKind(),20);
         jdbc.update("INSERT INTO playback_ticket_snapshot(playback_id,operation,idempotency_key,response_json,expires_at) VALUES (?,?,?,?,?)",
