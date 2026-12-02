@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Agreement, Playback, PlaybackAck, PlaybackEvent } from '../../../../contracts/models';
+import { demoMediaUrl } from '../services/media-origin';
 import { ApiError, session } from '../services/http';
 import { loadAgreements, loginWithConsent, operationId, platform, playbackPost, requireWechat } from '../services/course-session';
 import ScreenFrame from './ScreenFrame.vue';
@@ -112,7 +113,7 @@ function installMedia(t: Playback, position: number, resume: boolean) {
     player.onEnded(() => { if (audio === player) onEnded(); });
     player.onTimeUpdate(() => { if (audio === player) timeUpdate(player.currentTime); });
     player.onError(() => { if (audio === player) failed(new Error('音频加载失败，请重新获取播放权限')); });
-    player.src = t.url;
+    player.src = demoMediaUrl(t.url);
   } else {
     nextTick(() => { if (ticket.value?.url === t.url && speed.value !== 1) video().playbackRate(speed.value); });
   }
@@ -202,7 +203,7 @@ defineExpose({ hide, show });
       </view>
       <view v-else-if="ticket">
         <video v-if="ticket.mediaKind === 'video'" id="lesson-video" class="media"
-          :key="ticket.url" :src="ticket.url" :initial-time="startPosition" :autoplay="autoPlay" controls
+          :key="ticket.url" :src="demoMediaUrl(ticket.url)" :initial-time="startPosition" :autoplay="autoPlay" controls
           @play="onPlay" @pause="onPause" @ended="onEnded" @timeupdate="videoTime"
           @error="mediaError" />
         <button v-else @click="changeAudioPlayback">{{ playing ? '暂停音频' : '播放音频' }}</button>
