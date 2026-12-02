@@ -3,6 +3,7 @@ package com.chengxinjian.catalog;
 import com.chengxinjian.auth.TokenSecrets;
 import com.chengxinjian.common.*;
 import com.chengxinjian.media.MediaStorage;
+import com.chengxinjian.media.StagingCourseMedia;
 import com.chengxinjian.practice.PracticeLedger;
 import com.chengxinjian.user.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,12 +40,14 @@ public class LessonPlayback {
     private final PracticeAudioCatalog audio;
     private final PracticeLedger ledger;
     private final MediaStorage storage;
+    private final Optional<StagingCourseMedia> demoMedia;
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final Entitlements grants;
     private final UserService users;
     private final ObjectMapper json;
-    public LessonPlayback(MediaStorage storage,JdbcTemplate jdbc,Clock clock,Entitlements grants,UserService users,ObjectMapper json,PracticeAudioCatalog audio,PracticeLedger ledger) {
+    public LessonPlayback(MediaStorage storage,JdbcTemplate jdbc,Clock clock,Entitlements grants,UserService users,ObjectMapper json,PracticeAudioCatalog audio,PracticeLedger ledger,Optional<StagingCourseMedia> demoMedia) {
+        this.demoMedia=demoMedia;
         this.audio=audio; this.ledger=ledger;
         this.storage=storage; this.jdbc=jdbc; this.clock=clock; this.grants=grants; this.users=users; this.json=json;
     }
@@ -146,7 +149,10 @@ public class LessonPlayback {
             });
     }
     private Ticket issue(String id,String op,String key,Source source,Instant expiry,int position) {
-        var ticket=new Ticket(id,storage.preview(source.key(),expiry),expiry,source.seconds(),position,source.access(),source.mediaKind(),20);
+        String url = StagingCourseMedia.OBJECT_KEY.equals(source.key())
+            ? demoMedia.orElseThrow(() -> new BusinessException(HttpStatus.SERVICE_UNAVAILABLE,"MEDIA_UNAVAILABLE","演示媒资暂不可用")).issue(id,op,key)
+            : storage.preview(source.key(),expiry);
+        var ticket=new Ticket(id,url,expiry,source.seconds(),position,source.access(),source.mediaKind(),20);
         jdbc.update("INSERT INTO playback_ticket_snapshot(playback_id,operation,idempotency_key,response_json,expires_at) VALUES (?,?,?,?,?)",
             id,op,key,encode(ticket),Timestamp.from(expiry));
         return ticket;
