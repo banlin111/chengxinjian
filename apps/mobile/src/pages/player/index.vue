@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
+import CourseLessonPlayer from '../../components/CourseLessonPlayer.vue';
 import PlayerScene from '../../components/PlayerScene.vue';
 import ScreenFrame from '../../components/ScreenFrame.vue';
 import { usePlayerPreviewStore } from '../../stores/player-preview';
@@ -15,7 +16,16 @@ const selectedCourse = ref<typeof preview.course>(null);
 const fromHome = ref(false);
 const sourceLabel = ref('首页精选');
 const invalid = ref(false);
+const lessonId = ref('');
+const lessonPlayer = ref<InstanceType<typeof CourseLessonPlayer> | null>(null);
+onHide(() => lessonPlayer.value?.hide());
+onShow(() => lessonPlayer.value?.show());
 onLoad(options => {
+  if (!config.useMock && (options?.lessonId || options?.from === 'course' || options?.from === 'home')) {
+    if (typeof options?.lessonId === 'string' && options.lessonId) lessonId.value = options.lessonId;
+    else invalid.value = true;
+    return;
+  }
   if (!options || !['home','meditation','course','replay','practice'].includes(options.from || '')) return;
   const fromMeditation = options.from === 'meditation';
   const fromCourse = options.from === 'course';
@@ -29,6 +39,7 @@ onLoad(options => {
 });
 </script>
 <template>
-  <ScreenFrame v-if="invalid" :screen="5"><view class="page-header"><text class="page-title">暂时找不到这段音频</text><text class="page-subtitle">请返回重新选择。</text></view></ScreenFrame>
+  <CourseLessonPlayer v-if="lessonId" ref="lessonPlayer" :lesson-id="lessonId" />
+  <ScreenFrame v-else-if="invalid" :screen="5"><view class="page-header"><text class="page-title">暂时找不到这段音频</text><text class="page-subtitle">请返回重新选择。</text></view></ScreenFrame>
   <PlayerScene v-else :course="selectedCourse" :from-home="fromHome" :source-label="sourceLabel" />
 </template>
