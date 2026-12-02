@@ -8,10 +8,21 @@ import { backScreen } from '../../config/screens';
 import { usePreviewNavigation } from '../../composables/usePreviewNavigation';
 import { hotSearches, suggestedSearches, searchPreview, readSearchHistory, writeSearchHistory, addSearchHistory } from '../../services/search-preview';
 
+import { config } from '../../config';
+import { get } from '../../services/http';
+import { courseAccessLabel } from '../../services/course-catalog';
+import { useCatalogPage } from '../../composables/useCatalogPage';
+import type { Course, Page, SearchHit } from '../../../../../contracts/models';
+
 const { navigating, navigate } = usePreviewNavigation();
 const query = ref('');
 const submitted = ref('');
 const focused = ref(false);
+const { items: courses, loading, page, total, errorMessage, load } = useCatalogPage<Course>(async page => {
+  const data = await get<Page<Extract<SearchHit, { kind: 'course' }>>>(
+    '/search?kind=course&q=' + encodeURIComponent(submitted.value) + '&pageSize=20&page=' + page);
+  return { ...data, items: data.items.map(hit => hit.item) };
+});
 const searchInput = ref<{ $el?: HTMLElement } | null>(null);
 const history = ref<string[]>([]);
 const results = computed(() => searchPreview(submitted.value));
@@ -38,6 +49,7 @@ function runSearch(term?: string) {
   query.value = value;
   submitted.value = value;
   if (!value) return;
+  if (!config.useMock) void load(true);
   history.value = addSearchHistory(history.value, value);
   writeSearchHistory(history.value);
   focused.value = false;
@@ -56,7 +68,7 @@ function cancel() { focused.value = false; uni.hideKeyboard(); backScreen(); }
         <view class="search-field" :class="{ 'search-focused': focused }">
           <view class="search-symbol"><AppIcon asset="fas-magnifying-glass-a8c5bd" /></view>
           <input ref="searchInput" v-model="query" class="search-input" :focus="focused" :maxlength="80" :disabled="navigating"
-            placeholder="搜索课程 / 导师 / 专题" placeholder-style="color:#A8C5BD" aria-label="搜索关键词"
+            :placeholder="config.useMock ? '搜索课程 / 导师 / 专题' : '搜索课程'" placeholder-style="color:#A8C5BD" aria-label="搜索关键词"
             confirm-type="search" :cursor-spacing="24" @focus="focused = true" @blur="focused = false" @confirm="runSearch($event.detail.value)" />
           <MotionButton v-if="query" class="search-clear" feedback="icon" aria-label="清除输入" :busy="navigating" @click="clearQuery">×</MotionButton>
           <MotionButton class="search-submit" feedback="icon" aria-label="搜索" :busy="navigating" @click="runSearch()">搜索</MotionButton>
@@ -64,7 +76,19 @@ function cancel() { focused.value = false; uni.hideKeyboard(); backScreen(); }
         <MotionButton class="search-cancel" feedback="icon" aria-label="取消" @click="cancel">取消</MotionButton>
       </view>
 
-      <view v-if="submitted" class="search-results" aria-live="polite">
+      <view v-if="submitted && !config.useMock" class="search-results" aria-live="polite">
+        <text class="search-results-title">“{{ submitted }}”的课程</text>
+        <MotionButton v-for="course in courses" :key="course.id" class="search-result-card" :busy="navigating" :aria-label="course.title"
+          @click="navigate('/pages/course-detail/index?courseId=' + encodeURIComponent(course.id))">
+          <image class="result-cover" :src="course.coverUrl" mode="aspectFill" />
+          <view class="result-copy"><text class="result-title">{{ course.title }}</text><text class="result-meta">{{ courseAccessLabel(course) }} · {{ course.lessonCount }} 节</text></view>
+        </MotionButton>
+        <text v-if="loading" class="search-note">正在搜索…</text>
+        <view v-else-if="errorMessage"><text>{{ errorMessage }}</text><MotionButton @click="load(page === 0)">重试</MotionButton></view>
+        <text v-else-if="!courses.length" class="empty-title">没有找到匹配的课程</text>
+        <MotionButton v-else-if="courses.length < total" @click="load(false)">加载更多</MotionButton>
+      </view>
+      <view v-else-if="submitted" class="search-results" aria-live="polite">
         <text class="search-results-title">“{{ submitted }}”的示例结果</text>
         <text class="search-note">仅搜索本地示例，每类展示一条；真实搜索待接入。</text>
         <view v-if="!groups.length" class="search-empty-state">
@@ -85,7 +109,7 @@ function cancel() { focused.value = false; uni.hideKeyboard(); backScreen(); }
       </view>
 
       <view v-else class="search-discover">
-        <view class="search-section">
+        <view v-if="config.useMock" class="search-section">
           <view class="search-section-heading"><text class="search-section-title">热搜榜</text><view class="search-section-note"><AppIcon asset="fas-arrow-trend-up-e9c08a" /><text>示例热词</text></view></view>
           <view class="hot-searches">
             <MotionButton v-for="(term, index) in hotSearches" :key="term" class="hot-search" feedback="icon" :aria-label="term" :busy="navigating" @click="runSearch(term)">
@@ -106,7 +130,7 @@ function cancel() { focused.value = false; uni.hideKeyboard(); backScreen(); }
           </view>
           <text v-else class="history-empty">暂无搜索历史</text>
         </view>
-        <view class="search-section suggestion-section">
+        <view v-if="config.useMock" class="search-section suggestion-section">
           <view class="search-section-heading"><text class="search-section-title">猜你想搜</text></view>
           <view class="search-suggestions">
             <MotionButton v-for="item in suggestedSearches" :key="item.label" class="search-suggestion" feedback="icon" :aria-label="item.label" :busy="navigating" @click="runSearch(item.label)"><AppIcon :asset="item.icon" /><text>{{ item.label }}</text></MotionButton>

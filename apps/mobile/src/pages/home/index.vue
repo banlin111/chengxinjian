@@ -6,6 +6,7 @@ import PageShell from '../../components/PageShell.vue';
 import MotionButton from '../../components/MotionButton.vue';
 import PlayerScene from '../../components/PlayerScene.vue';
 import { config } from '../../config';
+import { courseAccessLabel, durationLabel } from '../../services/course-catalog';
 import { getHome } from '../../services/home';
 import { useCardExpansion } from '../../composables/useCardExpansion';
 import { usePlayerPreviewStore } from '../../stores/player-preview';
@@ -29,7 +30,7 @@ const scrollLeft = ref(0);
 let savedScrollLeft = 0;
 let loadVersion = 0;
 function rememberScroll(event: { detail: { scrollLeft: number } }) { savedScrollLeft = event.detail.scrollLeft; }
-function navigate(destination: 'player' | 'courses' | 'practice', courseId?: string) {
+function navigate(destination: 'player' | 'course-detail' | 'courses' | 'practice', courseId?: string) {
   const options = {
     url: `/pages/${destination}/index${courseId ? `?courseId=${encodeURIComponent(courseId)}&from=home` : ''}`,
     fail: () => {
@@ -38,7 +39,7 @@ function navigate(destination: 'player' | 'courses' | 'practice', courseId?: str
       uni.showToast({ title: '暂时无法打开，请重试', icon: 'none' });
     },
   };
-  if (destination === 'player') uni.navigateTo(options);
+  if (destination === 'player' || destination === 'course-detail') uni.navigateTo(options);
   else uni.switchTab(options);
 }
 function open(destination: 'courses' | 'practice') {
@@ -49,6 +50,10 @@ function open(destination: 'courses' | 'practice') {
 function openCourse(course: Course, selector: string) {
   if (navigating.value) return;
   navigating.value = true;
+  if (!config.useMock) {
+    navigate('course-detail', course.id);
+    return;
+  }
   playerPreview.select(course);
   // The WeChat WebView router adds its own transition. Keep the very same
   // PlayerScene alive after expansion instead of navigating a second time.
@@ -137,10 +142,10 @@ onLoad(reload);
           <view id="home-hero-cover" class="hero-image-wrap">
             <image class="hero-image" :src="home.recommendedCourses[0].coverUrl" mode="aspectFill" />
             <view v-if="home.recommendedCourses[0].accessPolicy !== 'free'" class="vip">
-              <image class="crown-icon" src="/static/ui/crown.svg" /><text>VIP</text>
+              <image v-if="config.useMock" class="crown-icon" src="/static/ui/crown.svg" /><text>{{ config.useMock ? 'VIP' : courseAccessLabel(home.recommendedCourses[0]) }}</text>
             </view>
             <view class="hero-meta">
-              <text>{{ Math.round(home.recommendedCourses[0].totalSeconds / 60) }}分钟 ·</text>
+              <text>{{ config.useMock ? Math.round(home.recommendedCourses[0].totalSeconds / 60) + '分钟' : durationLabel(home.recommendedCourses[0].totalSeconds) }} ·</text>
               <image class="person-icon" src="/static/ui/person.svg" />
               <text>{{ audience(home.recommendedCourses[0].learnerCount) }}</text>
             </view>
@@ -165,11 +170,11 @@ onLoad(reload);
               <view :id="`home-weekly-${index}`" class="mini-image-wrap">
                 <image class="mini-image" :src="course.coverUrl" mode="aspectFill" />
                 <view v-if="course.accessPolicy !== 'free'" class="vip small-vip">
-                  <image class="crown-icon" src="/static/ui/crown.svg" /><text>VIP</text>
+                  <image v-if="config.useMock" class="crown-icon" src="/static/ui/crown.svg" /><text>{{ config.useMock ? 'VIP' : courseAccessLabel(course) }}</text>
                 </view>
               </view>
               <text class="mini-title">{{ course.title }}</text>
-              <text class="mini-meta">{{ Math.round(course.totalSeconds / 60) }}分钟 · {{ course.accessPolicy === 'free' ? '免费' : `${audience(course.learnerCount)}人在练` }}</text>
+              <text class="mini-meta">{{ config.useMock ? Math.round(course.totalSeconds / 60) + '分钟' : durationLabel(course.totalSeconds) }} · {{ course.accessPolicy === 'free' ? '免费' : `${audience(course.learnerCount)}人在练` }}</text>
             </MotionButton>
           </view>
         </scroll-view>

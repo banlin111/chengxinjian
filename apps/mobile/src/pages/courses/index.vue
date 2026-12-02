@@ -7,18 +7,79 @@ import { courseFilters, coursePreviews } from '../../services/course-preview';
 import type { CoursePreview } from '../../services/course-preview';
 import { usePreviewNavigation } from '../../composables/usePreviewNavigation';
 
+import { useCatalogPage } from '../../composables/useCatalogPage';
+import { onShow } from '@dcloudio/uni-app';
+import type { Category, Course, Page } from '../../../../../contracts/models';
+import { config } from '../../config';
+import { get } from '../../services/http';
+import { courseAccessLabel, durationLabel } from '../../services/course-catalog';
+
+const categories = ref<Category[]>([]);
+const category = ref('');
+const categoryError = ref(false);
+const { items: published, page, total, loading, errorMessage, load: loadCourses } = useCatalogPage<Course>(page => {
+  const filter = category.value ? '&categoryId=' + encodeURIComponent(category.value) : '';
+  return get<Page<Course>>('/courses?sort=newest&pageSize=20&page=' + page + filter);
+});
+async function loadCategories() {
+  categoryError.value = false;
+  try {
+    categories.value = await get<Category[]>('/categories?kind=course');
+  } catch {
+    categoryError.value = true;
+  }
+}
+function chooseCategory(id: string) {
+  if (id === category.value) return;
+  category.value = id;
+  void loadCourses(true);
+}
+onShow(() => {
+  if (!config.useMock) {
+    void loadCategories();
+    void loadCourses(true);
+  }
+});
+
 const { navigating, navigate } = usePreviewNavigation();
 const selectedFilter = ref<(typeof courseFilters)[number]['id']>('all');
 const featured = coursePreviews.camp;
 const course = computed(() => coursePreviews[courseFilters.find(item => item.id === selectedFilter.value)!.preview]);
 function selectFilter(id: typeof selectedFilter.value) { if (!navigating.value) selectedFilter.value = id; }
-function openCourse(item: CoursePreview) { navigate(`/pages/course-detail/index?courseId=${encodeURIComponent(item.id)}`); }
+function openCourse(item: Pick<CoursePreview, 'id'>) { navigate(`/pages/course-detail/index?courseId=${encodeURIComponent(item.id)}`); }
 </script>
 
 <template>
   <ScreenFrame :screen="3" primary gradient>
     <view class="courses-content screen-content">
       <text class="courses-title">课程</text>
+      <template v-if="!config.useMock">
+        <MotionButton class="courses-search" :busy="navigating" aria-label="搜索课程" @click="navigate('/pages/search/index')">
+          <AppIcon asset="fas-magnifying-glass-a8c5bd" /><text>搜索课程</text>
+        </MotionButton>
+        <view class="course-filters live-filters" role="group" aria-label="课程分类">
+          <MotionButton class="course-filter" @click="chooseCategory('')"><text class="filter-pill" :class="{ 'filter-active': !category }">全部</text></MotionButton>
+          <MotionButton v-for="item in categories" :key="item.id" class="course-filter" @click="chooseCategory(item.id)">
+            <text class="filter-pill" :class="{ 'filter-active': category === item.id }">{{ item.name }}</text>
+          </MotionButton>
+          <MotionButton v-if="categoryError" @click="loadCategories">重新加载分类</MotionButton>
+        </view>
+        <view class="course-list" aria-live="polite">
+          <MotionButton v-for="item in published" :key="item.id" class="course-row" :busy="navigating" :aria-label="item.title" @click="openCourse(item)">
+            <image class="course-cover" :src="item.coverUrl" mode="aspectFill" />
+            <view class="course-copy">
+              <text class="course-row-title">{{ item.title }}</text><text class="course-summary">{{ item.summary }}</text>
+              <text class="course-meta">{{ courseAccessLabel(item) }} · {{ item.lessonCount }} 节 · {{ durationLabel(item.totalSeconds) }}</text>
+              <text v-if="item.progressPercent" class="course-meta">已学 {{ item.progressPercent }}%</text>
+            </view>
+          </MotionButton>
+          <text v-if="loading" class="course-meta">正在加载课程…</text>
+          <view v-else-if="errorMessage"><text>{{ errorMessage }}</text><MotionButton @click="loadCourses(page === 0)">重试</MotionButton></view>
+          <text v-else-if="!published.length" class="course-summary">暂无已发布课程</text>
+          <MotionButton v-else-if="published.length < total" @click="loadCourses(false)">加载更多课程</MotionButton>
+        </view>
+      </template>
+      <template v-else>
       <MotionButton class="courses-search" feedback="icon" :busy="navigating" aria-label="搜索课程 / 导师 / 专题"
         @click="navigate('/pages/search/index')">
         <AppIcon asset="fas-magnifying-glass-a8c5bd" /><text>搜索课程 / 导师 / 专题</text>
@@ -55,6 +116,7 @@ function openCourse(item: CoursePreview) { navigate(`/pages/course-detail/index?
           </view>
         </MotionButton>
       </view>
+      </template>
     </view>
   </ScreenFrame>
 </template>
@@ -64,6 +126,7 @@ function openCourse(item: CoursePreview) { navigate(`/pages/course-detail/index?
 .courses-title { display: block; padding-left: 4px; color: var(--text); font-size: 22px; font-weight: 700; line-height: 33px; letter-spacing: -.35px; }
 .courses-search { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin-top: 12px; padding: 10px 16px; border: 1px solid rgba(255,255,255,.14); border-radius: 24px; background-image: linear-gradient(rgba(255,255,255,.1),rgba(255,255,255,.1)); color: var(--muted); font-size: 12px; line-height: 20px; text-align: left; }
 .course-filters { display: flex; gap: 8px; margin-top: 10px; }
+.live-filters { flex-wrap: wrap; }
 .course-filter { display: flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; border-radius: 24px; }
 .filter-pill { padding: 7px 15px; border: 1px solid rgba(255,255,255,.08); border-radius: 24px; background: rgba(255,255,255,.08); color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease; }
 .filter-active { background: #3FB3A3; color: #0F1D1F; border-color: #3FB3A3; font-weight: 600; }

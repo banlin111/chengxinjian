@@ -3,13 +3,64 @@ import PlayerScene from '../../components/PlayerScene.vue';
 import { usePlayerTransition } from '../../composables/usePlayerTransition';
 
 import { computed, ref } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import ScreenFrame from '../../components/ScreenFrame.vue';
 import MotionButton from '../../components/MotionButton.vue';
 import AppIcon from '../../components/AppIcon.vue';
 import { useScreenPreview } from '../../composables/useScreenPreview';
 import { coursePreviews, coursePlayerPreview } from '../../services/course-preview';
 import { usePreviewNavigation } from '../../composables/usePreviewNavigation';
+import type { Course, Lesson, Page } from '../../../../../contracts/models';
+import { config } from '../../config';
+import { get } from '../../services/http';
+import { courseAccessLabel, durationLabel, lessonAccessLabel } from '../../services/course-catalog';
+
+const courseId = ref('');
+const published = ref<Course | null>(null);
+const directory = ref<Lesson[]>([]);
+const lessonCount = ref(0);
+const lessonPage = ref(0);
+const loading = ref(false);
+const errorMessage = ref('');
+let generation = 0;
+async function loadDirectory(reset: boolean) {
+  if (!reset && loading.value) return;
+  const request = ++generation;
+  const path = '/courses/' + encodeURIComponent(courseId.value);
+  const next = reset ? 1 : lessonPage.value + 1;
+  if (reset) {
+    published.value = null;
+    directory.value = [];
+    lessonPage.value = 0;
+    lessonCount.value = 0;
+  }
+  errorMessage.value = '';
+  if (!courseId.value) {
+    errorMessage.value = '缺少课程编号，请返回课程库重新选择';
+    return;
+  }
+  loading.value = true;
+  try {
+    const [detail, lessons] = await Promise.all([
+      reset ? get<Course>(path) : Promise.resolve(published.value),
+      get<Page<Lesson>>(path + '/lessons?pageSize=40&page=' + next),
+    ]);
+    if (generation !== request) return;
+    published.value = detail;
+    directory.value = reset ? lessons.items : directory.value.concat(lessons.items);
+    lessonCount.value = lessons.total;
+    lessonPage.value = next;
+  } catch (error) {
+    if (request === generation) errorMessage.value = error instanceof Error ? error.message : '课程加载失败';
+  } finally {
+    if (request === generation) loading.value = false;
+  }
+}
+onShow(() => { if (!config.useMock) void loadDirectory(true); });
+function openLesson(lesson: Lesson) {
+  navigate('/pages/player/index?courseId=' + encodeURIComponent(courseId.value) + '&lessonId=' + encodeURIComponent(lesson.id));
+}
+
 const { liked, followed, notice, action } = useScreenPreview(4);
 const course = ref(coursePreviews.body);
 const valid = ref(true);
@@ -27,6 +78,10 @@ const { state: playerTransition, busy: playerBusy, open: openPlayer, close: clos
 const { navigating: routeNavigating, navigate } = usePreviewNavigation();
 const navigating = computed(() => routeNavigating.value || playerBusy.value);
 onLoad(options => {
+  if (!config.useMock) {
+    courseId.value = String(options?.courseId || '');
+    return;
+  }
   if (!options?.courseId) return;
   const found = Object.values(coursePreviews).find(item => item.id === options.courseId);
   valid.value = Boolean(found);
@@ -55,7 +110,38 @@ function purchasePreview() {
     custom-style="height:0;background:transparent;" @beforeleave="closePlayer" />
   <!-- #endif -->
 
-  <ScreenFrame v-if="valid" :screen="4" footer>
+  <ScreenFrame v-if="!config.useMock" :screen="4">
+    <view v-if="published" class="course-hero" aria-hidden="true">
+      <image class="course-hero-image" mode="aspectFill" :src="published.coverUrl" /><view class="course-hero-shade" />
+    </view>
+    <view class="course-detail-content screen-content">
+      <template v-if="published">
+        <view class="course-badges">
+          <text class="course-badge course-access">{{ courseAccessLabel(published) }}</text>
+          <text class="course-badge course-length">{{ published.lessonCount }} 节 · {{ durationLabel(published.totalSeconds) }}</text>
+        </view>
+        <text class="course-detail-title">{{ published.title }}</text>
+        <text class="course-summary">{{ published.summary }}</text>
+        <text v-if="published.description && published.description !== published.summary" class="course-summary">{{ published.description }}</text>
+        <view class="course-directory">
+          <view class="directory-heading"><text class="directory-title">课程目录</text><text class="directory-count">共 {{ lessonCount }} 节</text></view>
+          <view class="lesson-list">
+            <MotionButton v-for="(lesson, index) in directory" :key="lesson.id" class="course-lesson"
+              :aria-label="lesson.title" :busy="navigating" @click="openLesson(lesson)">
+              <text class="lesson-number">{{ index + 1 }}</text>
+              <view class="lesson-copy"><text class="lesson-title">{{ lesson.title }}</text><text class="lesson-duration">{{ durationLabel(lesson.durationSeconds) }}</text></view>
+              <text class="lesson-free">{{ lessonAccessLabel(lesson) }}</text>
+            </MotionButton>
+          </view>
+          <text v-if="!lessonCount" class="course-summary">暂无已发布课节</text>
+        </view>
+      </template>
+      <text v-if="loading" class="course-summary">正在加载目录…</text>
+      <view v-else-if="errorMessage"><text class="course-summary">{{ errorMessage }}</text><MotionButton v-if="courseId" class="directory-more" @click="loadDirectory(!published)">重试</MotionButton></view>
+      <MotionButton v-else-if="directory.length < lessonCount" class="directory-more" @click="loadDirectory(false)">加载更多课节</MotionButton>
+    </view>
+  </ScreenFrame>
+  <ScreenFrame v-else-if="valid" :screen="4" footer>
     <view class="course-hero" aria-hidden="true">
       <image class="course-hero-image" mode="aspectFill" :src="course.detailCoverUrl" />
       <view class="course-hero-shade" />
