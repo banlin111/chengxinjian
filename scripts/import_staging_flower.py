@@ -98,6 +98,23 @@ SELECT IF(@fresh,'{'published' if publish else 'ready_to_publish'}','already_pub
 """
 
 
+def check_served_video():
+    container = ['docker', 'exec', 'cxj_staging-app-1']
+    video = '/run/cxj-course-demo/course.mp4'
+    probe = subprocess.run(container + ['ffprobe', '-v', 'error', '-show_entries',
+                           'stream=codec_type,codec_name,width,height:format=format_name,duration',
+                           '-of', 'json', video], check=True, capture_output=True, text=True, timeout=15)
+    metadata = json.loads(probe.stdout)
+    video_stream = {'codec_name': 'h264', 'codec_type': 'video', 'width': 960, 'height': 540}
+    if (metadata.get('streams') != [video_stream] or
+            'mp4' not in metadata['format']['format_name'].split(',') or
+            float(metadata['format']['duration']) != 20.0):
+        raise SystemExit('Expected one silent 20-second H.264 MP4 (960x540).')
+    subprocess.run(container + ['ffmpeg', '-nostdin', '-v', 'error', '-xerror',
+                   '-err_detect', 'explode', '-i', video, '-map', '0:v:0', '-f', 'null', '-'],
+                   check=True, capture_output=True, timeout=60)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group(required=True)
@@ -117,10 +134,12 @@ def main():
                            text=True, capture_output=True, timeout=15)
     if check.returncode or check.stdout.split()[:1] != [VIDEO_SHA]:
         raise SystemExit('The staging application has not enabled and mounted the verified demo.')
+    check_served_video()
     uid = int(os.environ.get('SUDO_UID', str(os.getuid())))
     actor = pwd.getpwuid(uid).pw_name
     client = ['docker', 'exec', '-i', 'cxj_staging-mysql-1', 'sh', '-ec',
-              'export MYSQL_PWD="${MYSQL_ROOT_PASSWORD:?}"; exec mysql --user=root --batch '
+              'test "$MYSQL_USER" = chengxinjian; export MYSQL_PWD="${MYSQL_PASSWORD:?}"; '
+              'exec mysql --user="$MYSQL_USER" --batch '
               '--skip-column-names --default-character-set=utf8mb4 chengxinjian']
     # Batch mysql stops at the first error and disconnect rolls the transaction back.
     result = subprocess.run(client, input=statement(cover, actor, args.publish), text=True, capture_output=True, timeout=45)
