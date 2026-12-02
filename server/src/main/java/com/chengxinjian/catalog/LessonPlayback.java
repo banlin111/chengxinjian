@@ -36,6 +36,31 @@ public class LessonPlayback {
         @NotNull @PositiveOrZero Integer positionSeconds,@NotNull @PositiveOrZero Integer playedDeltaSeconds,
         @NotNull Double speed,@NotNull Instant occurredAt) {}
     public record Ack(int acceptedSequence,int positionSeconds,int creditedSeconds,boolean completed) {}
+    private static final int MEDIA_UNITS_PER_SECOND = 4_000_000;
+    record LessonCredit(int seconds, int remainderUnits) {}
+
+    static LessonCredit lessonCredit(Duration elapsed, int moved, Event event, int carry, boolean paused) {
+        int reported = Math.min(moved, event.playedDeltaSeconds());
+        // Native video may emit pause immediately before ended. After a pause only
+        // the pre-pause remainder can settle that terminal event, never the idle gap.
+        if (paused) {
+            int tail = event.kind().equals("ended") ? Math.min(reported, carry / MEDIA_UNITS_PER_SECOND) : 0;
+            return new LessonCredit(tail, 0);
+        }
+        if (reported <= 0 || event.kind().equals("seek") || event.kind().equals("foreground")) {
+            return new LessonCredit(0, 0);
+        }
+        int speedQuarters = (int)(event.speed() * 4);
+        long micros = Math.max(0L, elapsed.toNanos() / 1000);
+        long budget = micros * speedQuarters + carry;
+        int whole = (int)Math.min(reported, budget / MEDIA_UNITS_PER_SECOND);
+        // Media positions and client deltas are whole seconds. Keep at most one second
+        // of wall time at the speed that earned it, without banking whole idle intervals.
+        long remainder = (event.kind().equals("playing") || event.kind().equals("pause"))
+            ? Math.min(Math.min(MEDIA_UNITS_PER_SECOND, 1_000_000L * speedQuarters),
+                budget - (long) whole * MEDIA_UNITS_PER_SECOND) : 0;
+        return new LessonCredit(whole, (int) remainder);
+    }
     private record Source(String asset,String key,String mediaKind,int seconds,Access access) {}
     private final PracticeAudioCatalog audio;
     private final PracticeLedger ledger;
@@ -181,31 +206,36 @@ public class LessonPlayback {
         if (input.sequence()<=previousSequence) throw new BusinessException(HttpStatus.CONFLICT,"PLAYBACK_SEQUENCE_CONFLICT","播放事件序号已过期");
         if (input.positionSeconds()>source.seconds() || !Set.of(0.5,0.75,1.0,1.25,1.5,2.0).contains(input.speed()))
             throw BusinessException.invalid("进度或倍速无效");
-        Instant now=clock.instant(),last=((Timestamp)row.get("last_event_at")).toInstant();
+        Instant now=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS),last=((Timestamp)row.get("last_event_at")).toInstant();
         if (input.occurredAt().isAfter(now.plusSeconds(30))) throw BusinessException.invalid("播放事件时间无效");
         if (row.get("audio_id")!=null) {
             return audioEvent(user.id(),id,key,input,hash,row,source,previousPosition,now,last);
         }
         String lesson=(String)row.get("lesson_id");
         var progress=jdbc.queryForList("SELECT * FROM lesson_progress WHERE user_id=? AND lesson_id=? AND asset_id=?",user.id(),lesson,source.asset());
-        int credited=0; boolean completed=false;
+        int credited=0,carry=0; boolean completed=false;
         if (!progress.isEmpty()) {
             var p=progress.getFirst(); credited=((Number)p.get("credited_seconds")).intValue(); completed=(Boolean)p.get("completed");
+            if (id.equals(p.get("credit_playback_id"))) carry=((Number)p.get("credit_remainder_units")).intValue();
             Instant lastProgress=((Timestamp)p.get("last_played_at")).toInstant();
             if(lastProgress.isAfter(last)) last=lastProgress;
         }
-        long wall=Math.max(0,Duration.between(last,now).toSeconds());
         int moved=Math.max(0,input.positionSeconds()-previousPosition);
-        int delta=Set.of("seek","foreground").contains(input.kind()) ? 0 : (int)Math.min(Math.min(moved,input.playedDeltaSeconds()),wall*input.speed());
+        var credit=lessonCredit(Duration.between(last,now),moved,input,carry,(Boolean)row.get("credit_paused"));
+        int delta=credit.seconds();
         int fullDuration=jdbc.queryForObject("SELECT duration_seconds FROM media_asset WHERE id=?",Integer.class,source.asset());
         credited=Math.max(credited,(int)Math.min(source.seconds(),(long)credited+delta));
         completed=completed || (!"trial".equals(source.access().reason()) && credited>=fullDuration);
         int position=input.positionSeconds();
         jdbc.update("""
-            INSERT INTO lesson_progress(user_id,lesson_id,asset_id,position_seconds,credited_seconds,completed,last_played_at) VALUES (?,?,?,?,?,?,?)
-            ON DUPLICATE KEY UPDATE asset_id=?,position_seconds=?,credited_seconds=?,completed=?,last_played_at=?
-            """,user.id(),lesson,source.asset(),position,credited,completed,Timestamp.from(now),source.asset(),position,credited,completed,Timestamp.from(now));
-        return finishEvent(id,key,input,hash,new Ack(input.sequence(),position,credited,completed),now);
+            INSERT INTO lesson_progress(user_id,lesson_id,asset_id,position_seconds,credited_seconds,completed,last_played_at,credit_playback_id,credit_remainder_units) VALUES (?,?,?,?,?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE asset_id=?,position_seconds=?,credited_seconds=?,completed=?,last_played_at=?,credit_playback_id=?,credit_remainder_units=?
+            """,user.id(),lesson,source.asset(),position,credited,completed,Timestamp.from(now),id,credit.remainderUnits(),
+                source.asset(),position,credited,completed,Timestamp.from(now),id,credit.remainderUnits());
+        // A seek while paused must not make idle time eligible on the next event.
+        boolean paused=Set.of("pause","ended").contains(input.kind()) ||
+            !input.kind().equals("playing") && (Boolean)row.get("credit_paused");
+        return finishEvent(id,key,input,hash,new Ack(input.sequence(),position,credited,completed),now,paused);
     }
     private ApiResponse<Ack> audioEvent(String userId,String id,String key,Event input,String hash,
             Map<String,Object> row,Source source,int previousPosition,Instant now,Instant last) {
@@ -224,10 +254,10 @@ public class LessonPlayback {
         var ack=new Ack(input.sequence(),input.positionSeconds(),played,
             input.kind().equals("ended") && input.positionSeconds()==source.seconds() && played==source.seconds());
         jdbc.update("UPDATE lesson_playback SET audio_seconds=? WHERE id=?",played,id);
-        return finishEvent(id,key,input,hash,ack,Instant.ofEpochSecond(end));
+        return finishEvent(id,key,input,hash,ack,Instant.ofEpochSecond(end),false);
     }
-    private ApiResponse<Ack> finishEvent(String id,String key,Event input,String hash,Ack ack,Instant at) {
-        jdbc.update("UPDATE lesson_playback SET sequence_no=?,position_seconds=?,last_event_at=? WHERE id=?",input.sequence(),ack.positionSeconds(),Timestamp.from(at),id);
+    private ApiResponse<Ack> finishEvent(String id,String key,Event input,String hash,Ack ack,Instant at,boolean paused) {
+        jdbc.update("UPDATE lesson_playback SET sequence_no=?,position_seconds=?,last_event_at=?,credit_paused=? WHERE id=?",input.sequence(),ack.positionSeconds(),Timestamp.from(at),paused,id);
         jdbc.update("INSERT INTO lesson_playback_event(playback_id,event_id,sequence_no,idempotency_key,request_hash,ack_json) VALUES (?,?,?,?,?,?)",
             id,input.eventId(),input.sequence(),key,hash,encode(ack));
         return ApiResponse.ok(ack);

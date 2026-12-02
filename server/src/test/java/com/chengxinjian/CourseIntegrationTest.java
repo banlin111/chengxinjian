@@ -6,7 +6,12 @@ import com.chengxinjian.user.WechatPhoneGateway;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.Timestamp;
-import java.time.Instant;
+import java.time.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +40,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CourseIntegrationTest {
     private static final String ADMIN="/api/v1/admin/content/";
     private static final String PLAY="/api/v1/playbacks";
+    static class CourseClock extends Clock {
+        Instant fixed;
+        public ZoneId getZone() { return ZoneOffset.UTC; }
+        public Clock withZone(ZoneId zone) { return fixed == null ? Clock.system(zone) : Clock.fixed(fixed,zone); }
+        public Instant instant() { return fixed == null ? Instant.now() : fixed; }
+    }
+    @TestConfiguration static class TimeConfig {
+        @Bean @Primary CourseClock courseClock() { return new CourseClock(); }
+    }
+    @Autowired CourseClock clock;
+    @AfterEach void restoreTime() { clock.fixed=null; }
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
@@ -356,6 +372,70 @@ class CourseIntegrationTest {
             assertThat(http(get(path),admin,null,200).get("total").asInt()).isEqualTo(2);
             http(post(path).header("Idempotency-Key",id()),admin,grantBody,404);
         } finally { jdbc.update("DELETE FROM admin_role_permission WHERE role_id='role-content-manager' AND permission_code IN ('users:write','users:read')"); }
+    }
+
+    private String startCreditLesson() throws Exception {
+        String c=create("courses",course("free")).path("id").asText();
+        return create("lessons",lesson(c,0)).path("id").asText();
+    }
+    private JsonNode creditEvent(String playback,int sequence,String kind,int position,int delta,double speed) throws Exception {
+        return http(post(PLAY+"/"+playback+"/events").header("Idempotency-Key",id()),user,
+            Map.of("eventId",id(),"sequence",sequence,"kind",kind,"positionSeconds",position,
+                   "playedDeltaSeconds",delta,"speed",speed,"occurredAt",clock.instant().toString()),200);
+    }
+    @ParameterizedTest @ValueSource(longs={19800,20100})
+    void integerMediaClockFinishesTheTwentySecondCourse(long heartbeatMillis) throws Exception {
+        clock.fixed=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        jdbc.update("UPDATE media_asset SET duration_seconds=20 WHERE id=?",audio);
+        String playback=play(startCreditLesson(),id(),200).path("playbackId").asText();
+        creditEvent(playback,1,"playing",0,0,1);
+        clock.fixed=clock.fixed.plusMillis(heartbeatMillis);
+        assertThat(creditEvent(playback,2,"playing",19,19,1).path("creditedSeconds").asInt()).isEqualTo(19);
+        clock.fixed=clock.fixed.plusMillis(200);
+        var end=creditEvent(playback,3,"ended",20,1,1);
+        assertThat(end.path("creditedSeconds").asInt()).isEqualTo(20);
+        assertThat(end.path("completed").asBoolean()).isTrue();
+    }
+    @Test void lessonCreditRetainsOriginalSpeedAndDropsStaleCarryOnDeviceChange() throws Exception {
+        clock.fixed=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        String lesson=startCreditLesson();
+        String a=play(lesson,id(),200).path("playbackId").asText();
+        String b=play(lesson,id(),200).path("playbackId").asText();
+        creditEvent(a,1,"playing",0,0,1);
+        clock.fixed=clock.fixed.plusMillis(2400);
+        assertThat(creditEvent(a,2,"playing",1,1,0.5).path("creditedSeconds").asInt()).isEqualTo(1);
+        clock.fixed=clock.fixed.plusMillis(400);
+        assertThat(creditEvent(a,3,"playing",2,1,2).path("creditedSeconds").asInt()).isEqualTo(2);
+        clock.fixed=clock.fixed.plusMillis(1800);
+        creditEvent(a,4,"playing",3,1,1);
+        creditEvent(b,1,"playing",0,0,1); // Same instant on another device invalidates the first device's 0.8s.
+        clock.fixed=clock.fixed.plusMillis(200);
+        assertThat(creditEvent(a,5,"ended",4,1,1).path("creditedSeconds").asInt()).isEqualTo(3);
+    }
+    @ParameterizedTest @ValueSource(longs={19800,20100})
+    void terminalAfterNativePauseCanUseOnlyTimeAlreadyEarned(long pauseMillis) throws Exception {
+        clock.fixed=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        String playback=play(startCreditLesson(),id(),200).path("playbackId").asText();
+        creditEvent(playback,1,"playing",0,0,1);
+        clock.fixed=clock.fixed.plusMillis(pauseMillis);
+        creditEvent(playback,2,"pause",19,19,1);
+        clock.fixed=clock.fixed.plusSeconds(30);
+        assertThat(creditEvent(playback,3,"ended",20,1,1).path("creditedSeconds").asInt())
+            .isEqualTo(pauseMillis < 20000 ? 19 : 20);
+    }
+    @Test void pausedOrUnmovedLessonDoesNotSaveIdleTime() throws Exception {
+        clock.fixed=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        String playback=play(startCreditLesson(),id(),200).path("playbackId").asText();
+        clock.fixed=clock.fixed.plusSeconds(10);
+        creditEvent(playback,1,"playing",0,0,1);
+        assertThat(creditEvent(playback,2,"pause",1,1,1).path("creditedSeconds").asInt()).isZero();
+        clock.fixed=clock.fixed.plusSeconds(10);
+        assertThat(creditEvent(playback,3,"playing",2,1,1).path("creditedSeconds").asInt()).isZero();
+        clock.fixed=clock.fixed.plusMillis(1800);
+        creditEvent(playback,4,"playing",3,1,1);
+        creditEvent(playback,5,"seek",10,7,1);
+        clock.fixed=clock.fixed.plusMillis(200);
+        assertThat(creditEvent(playback,6,"ended",11,1,1).path("creditedSeconds").asInt()).isEqualTo(1);
     }
 
     @Test void seekDeduplicationAndResumeUseServerProgress() throws Exception {
