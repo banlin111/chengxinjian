@@ -1,0 +1,94 @@
+// Run against a dedicated IDE project built with Mock disabled and the staging SSH tunnel.
+// The caller supplies NODE_PATH for the existing mobile miniprogram-automator installation.
+const assert = require('node:assert/strict');
+const automator = require('miniprogram-automator');
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, label) {
+  const end = Date.now() + 30000;
+  while (Date.now() < end) {
+    const value = await check();
+    if (value) return value;
+    await delay(200);
+  }
+  throw Error('Timed out: ' + label);
+}
+async function verify(mini) {
+  async function enter() {
+    const page = await mini.reLaunch('/pages/practice/index');
+    assert.equal(page.path, 'pages/practice/index');
+    return until(() => page.$('.live-timer'), 'product timer component');
+  }
+  let component = await enter();
+  const get = selector => component.$(selector);
+  const text = async selector => (await get(selector))?.text();
+  async function tap(selector) {
+    const button = await until(async () => {
+      const el = await get(selector);
+      return el && String(await el.property('disabled')) !== 'true' ? el : null;
+    }, selector);
+    await button.tap();
+  }
+  async function status(expected) {
+    await until(async () => await text('.status') === expected, expected);
+    return text('.receipt');
+  }
+  async function observe() {
+    const daily = await text('.stats');
+    const match = daily?.match(/有效 (\d+) 秒 · 完成 (\d+) 次/);
+    assert.ok(match, 'Daily stats missing');
+    return { seconds: Number(match[1]), completed: Number(match[2]) };
+  }
+  async function consent() {
+    await until(async () => (await get('.consent')) || (await get('.start')), 'login or timer');
+    if (!await get('.consent')) return false;
+    const headings = await component.$$('.document .heading');
+    assert.equal(headings.length, 2);
+    for (const el of headings) assert.match(await el.text(), /仅供测试/);
+    await tap('.consent');
+    await until(() => get('.stats'), 'authenticated stats');
+    return true;
+  }
+  const loggedIn = await consent();
+  const before = await observe();
+  console.log(JSON.stringify({ page:'pages/practice/index', confirmedTestAgreements: loggedIn, before }));
+  await tap('.start');
+  await status('进行中');
+  const initial = await text('.countdown');
+  await until(async () => (await text('.countdown')) !== initial, 'advancing clock');
+  await tap('.pause');
+  const paused = await status('已暂停');
+  await mini.reLaunch('/pages/home/index');
+  component = await enter();
+  assert.equal(await status('已暂停'), paused);
+  await tap('.resume');
+  await status('进行中');
+  const resumed = await text('.countdown');
+  await until(async () => (await text('.countdown')) !== resumed, 'resumed clock');
+  await tap('.finish');
+  const receipt = await status('已完成');
+  const credit = Number(receipt.match(/已计入 (\d+)/)[1]);
+  const after = await until(async () => {
+    const day = await observe();
+    return day.completed === before.completed + 1 ? day : null;
+  }, 'finished day');
+  assert.ok(credit >= 1);
+  assert.equal(after.seconds - before.seconds, credit);
+  const row = await (await component.$('.history-row')).text();
+  assert.match(row, /已完成/);
+  console.log(JSON.stringify({ paused, reopened: paused, receipt, record: row, after }));
+  await tap('.start');
+  await status('进行中');
+  await mini.reLaunch('/pages/home/index');
+  component = await enter();
+  await status('已暂停');
+  await tap('.abandon');
+  const abandoned = await status('已放弃');
+  await until(async () => /已放弃/.test(await (await component.$('.history-row')).text()), 'abandoned record');
+  assert.equal((await observe()).completed, after.completed);
+  console.log(JSON.stringify({ activeExitReopened: '已暂停', abandoned, final: await observe() }));
+}
+async function main() {
+  const mini = await automator.connect({wsEndpoint:'ws://127.0.0.1:9431'});
+  try { await verify(mini); } finally { mini.disconnect(); }
+}
+main().catch(error => { console.error(error.message); process.exitCode = 1; });
