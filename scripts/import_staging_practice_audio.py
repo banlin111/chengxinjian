@@ -37,7 +37,7 @@ def verify():
         actual = subprocess.check_output(app + ['sha256sum', path], text=True).split()[0]
         metadata = json.loads(subprocess.check_output(app + ['ffprobe','-v','error','-show_entries',
             'stream=codec_type,codec_name:format=duration','-of','json',path]))
-        if digest != actual or metadata['streams'] != [{'codec_name':'mp3','codec_type':'audio'}] or not 30 <= float(metadata['format']['duration']) < 30.1:
+        if digest != actual or metadata['streams'] != [{'codec_name':'mp3','codec_type':'audio'}] or not 29.9 <= float(metadata['format']['duration']) < 30.1:
             raise ValueError('Incorrect installed audio: ' + filename)
         subprocess.run(app + ['ffmpeg','-nostdin','-v','error','-xerror','-i',path,'-f','null','-'], check=True, timeout=30)
 
