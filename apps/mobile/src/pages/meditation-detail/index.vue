@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import PracticeAudio from '../../components/PracticeAudio.vue';
+import { config } from '../../config';
+import { onShow as showAudioPage, onHide as hideAudioPage } from '@dcloudio/uni-app';
+const visible = ref(true);
+showAudioPage(() => { visible.value=true; });
+hideAudioPage(() => { visible.value=false; });
 import PlayerScene from '../../components/PlayerScene.vue';
 import { usePlayerTransition } from '../../composables/usePlayerTransition';
 
@@ -25,7 +31,8 @@ function play() {
     custom-style="height:0;background:transparent;" @beforeleave="closePlayer" />
   <!-- #endif -->
 
-  <ScreenFrame :screen="0">
+  <PracticeAudio v-if="!config.useMock" class="live-audio" mode="guide" :visible="visible" :guide-id="id" />
+  <ScreenFrame v-else :screen="0">
     <view class="meditation-detail">
       <template v-if="track">
         <view class="detail-artwork"><image :src="track.coverUrl" mode="aspectFill" /><view class="detail-artwork-shade" /></view>

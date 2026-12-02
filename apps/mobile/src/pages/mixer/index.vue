@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import PracticeAudio from '../../components/PracticeAudio.vue';
+import { config } from '../../config';
+import { onShow as showAudioPage, onHide as hideAudioPage } from '@dcloudio/uni-app';
+const visible = ref(true);
+showAudioPage(() => { visible.value=true; });
+hideAudioPage(() => { visible.value=false; });
 import { ref, watch } from 'vue';
 import { onHide, onLoad } from '@dcloudio/uni-app';
 import ScreenFrame from '../../components/ScreenFrame.vue';
@@ -45,7 +51,8 @@ function toggle() {
 }
 </script>
 <template>
-  <ScreenFrame :screen="6">
+  <PracticeAudio v-if="!config.useMock" class="live-audio" mode="mix" :visible="visible" />
+  <ScreenFrame v-else :screen="6">
     <image class="mixer-background" src="/static/prototype/6f54511a47d6.jpg" mode="aspectFill" aria-hidden="true" />
     <view class="mixer-shade" />
     <view class="mixer-content screen-content">

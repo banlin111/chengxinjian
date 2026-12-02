@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import PracticeAudio from '../../components/PracticeAudio.vue';
+import { config } from '../../config';
+import { onShow as showAudioPage, onHide as hideAudioPage } from '@dcloudio/uni-app';
+const visible = ref(true);
+showAudioPage(() => { visible.value=true; });
+hideAudioPage(() => { visible.value=false; });
 import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import ScreenFrame from '../../components/ScreenFrame.vue';
@@ -25,7 +31,8 @@ onShow(() => { navigating.value = false; });
 </script>
 
 <template>
-  <ScreenFrame :screen="2" primary gradient>
+  <PracticeAudio v-if="!config.useMock" class="live-audio" mode="list" :visible="visible" />
+  <ScreenFrame v-else :screen="2" primary gradient>
     <view class="meditation-body">
       <text class="meditation-title">冥想</text>
       <MotionButton class="sleep-banner" feedback="card" aria-label="助眠专区" :busy="navigating" @click="chooseMood('sleep')">
