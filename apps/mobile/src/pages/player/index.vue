@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
+import PracticeAudio from '../../components/PracticeAudio.vue';
 import CourseLessonPlayer from '../../components/CourseLessonPlayer.vue';
 import PlayerScene from '../../components/PlayerScene.vue';
 import ScreenFrame from '../../components/ScreenFrame.vue';
@@ -18,9 +19,18 @@ const sourceLabel = ref('首页精选');
 const invalid = ref(false);
 const lessonId = ref('');
 const lessonPlayer = ref<InstanceType<typeof CourseLessonPlayer> | null>(null);
-onHide(() => lessonPlayer.value?.hide());
-onShow(() => lessonPlayer.value?.show());
+const practice = ref<{ mode: 'guide' | 'mix'; id: string; seconds: number; background: boolean }>();
+const visible = ref(true);
+onHide(() => { visible.value = false; lessonPlayer.value?.hide(); });
+onShow(() => { visible.value = true; lessonPlayer.value?.show(); });
 onLoad(options => {
+  if (!config.useMock && options?.practice) {
+    const seconds = Number(options.seconds);
+    if ((options.practice === 'guide' || options.practice === 'mix') && typeof options.id === 'string' && options.id && Number.isSafeInteger(seconds) && seconds > 0) {
+      practice.value = { mode: options.practice, id: options.id, seconds, background: options.practice === 'guide' && options.background === '1' };
+    } else invalid.value = true;
+    return;
+  }
   if (!config.useMock && (options?.lessonId || options?.from === 'course' || options?.from === 'home')) {
     if (typeof options?.lessonId === 'string' && options.lessonId) lessonId.value = options.lessonId;
     else invalid.value = true;
@@ -39,7 +49,8 @@ onLoad(options => {
 });
 </script>
 <template>
-  <CourseLessonPlayer v-if="lessonId" ref="lessonPlayer" :lesson-id="lessonId" />
+  <PracticeAudio v-if="practice" :mode="practice.mode" :guide-id="practice.id" :play-target="practice" :visible="visible" />
+  <CourseLessonPlayer v-else-if="lessonId" ref="lessonPlayer" :lesson-id="lessonId" />
   <ScreenFrame v-else-if="invalid" :screen="5"><view class="page-header"><text class="page-title">暂时找不到这段音频</text><text class="page-subtitle">请返回重新选择。</text></view></ScreenFrame>
   <PlayerScene v-else :course="selectedCourse" :from-home="fromHome" :source-label="sourceLabel" />
 </template>

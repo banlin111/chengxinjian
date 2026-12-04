@@ -124,11 +124,14 @@ watch(() => props.visible, visible => {
   else stopClock();
 }, { immediate: true });
 onBeforeUnmount(stopClock);
+function openGuides() { uni.switchTab({url:'/pages/meditation/index', fail:()=>{error.value='未能打开冥想目录，请重试';}}); }
+function openMixer() { uni.navigateTo({url:'/pages/mixer/index', fail:()=>{error.value='未能打开混音，请重试';}}); }
 </script>
 
 <template>
   <PageShell home><view class="timer-page">
     <text class="title">定时静坐</text>
+    <view class="audio-links"><button @click="openGuides">引导冥想</button><button @click="openMixer">环境音混音</button></view>
     <text v-if="error" class="notice" role="alert">{{ error }}</text>
     <button v-if="error" :disabled="busy" class="retry" @click="reload">重新同步</button>
     <view v-if="agreements.length" class="panel">
@@ -174,6 +177,7 @@ onBeforeUnmount(stopClock);
 </template>
 
 <style scoped>
+.audio-links {display:flex;gap:10px}.audio-links button{flex:1}
 .timer-page { padding: calc(var(--top) + 12px) 20px 80px; }
 .title, .heading, .countdown, .status, .receipt, .stats, .document text, .history-row text { display: block; }
 .title { font-size: 24px; font-weight: 700; }

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, onBeforeUnmount, watch } from 'vue';
 import type { Agreement, Page, Practice, Meditation, Noise, MixTrack, PracticeStats } from '../../../../contracts/models';
+import PlayerScene from './PlayerScene.vue';
+import { demoMediaUrl } from '../services/media-origin';
 import PageShell from './PageShell.vue';
 import { get, request, session, ApiError } from '../services/http';
 import { loadAgreements, loginWithConsent, operationId } from '../services/course-session';
@@ -8,7 +10,7 @@ import { PracticeSound, type Voice } from '../services/practice-sound';
 import { todayStats } from '../services/timer-practice';
 
 type Preset = { id: string; title: string; tracks: MixTrack[]; version: number };
-const props = defineProps<{ mode: 'list' | 'mix' | 'guide'; guideId?: string; visible: boolean }>();
+const props = defineProps<{ mode: 'list' | 'mix' | 'guide'; guideId?: string; visible: boolean; playTarget?: { id: string; seconds: number; background: boolean } }>();
 const background = ref(false);
 const list = ref<Meditation[]>([]), noises = ref<Noise[]>([]), guide = ref<Meditation>();
 const presets = ref<Preset[]>([]), selected = ref<Preset>(), tracks = ref<MixTrack[]>([]);
@@ -56,7 +58,7 @@ async function load() {
     // #endif
   }
 }
-function login() { void run(async () => { await loginWithConsent(agreements.value); agreements.value=[]; await load(); }); }
+function login() { void run(async () => { await loginWithConsent(agreements.value); agreements.value=[]; await preparePlayer(); }); }
 function choose(p: Preset) { selected.value=p; tracks.value=p.tracks.map(t=>({...t})); title.value=p.title; }
 function toggle(n: Noise) {
   if (tracks.value.some(t=>t.noiseId===n.id)) tracks.value=tracks.value.filter(t=>t.noiseId!==n.id);
@@ -77,6 +79,42 @@ function save() {
   });
 }
 const dirty = computed(()=>!selected.value || JSON.stringify(tracks.value)!==JSON.stringify(selected.value.tracks) || title.value.trim()!==selected.value.title);
+let launched = false;
+let opening = false;
+async function openPlayer() {
+  if (opening) return;
+  const seconds = Number(planned.value);
+  if (!Number.isSafeInteger(seconds) || seconds < 1) throw Error('请输入正整数秒数');
+  const mix = props.mode === 'mix';
+  if (mix && (dirty.value || !tracks.value.some(t => t.volume > 0))) throw Error('请保存配方并至少开启一条音轨');
+  const id = mix ? selected.value?.id : guide.value?.id;
+  if (!id) throw Error('找不到所选音频，请重新选择');
+  opening = true;
+  try {
+    await uni.navigateTo({url:'/pages/player/index?practice='+props.mode+'&id='+encodeURIComponent(id)+'&seconds='+seconds+'&background='+(background.value?'1':'0')});
+  } finally { opening = false; }
+}
+async function preparePlayer() {
+  await load();
+  const target = props.playTarget;
+  if (!target || !props.visible || disposed || launched || !authenticated.value) return;
+  planned.value = String(target.seconds);
+  background.value = target.background;
+  if (props.mode === 'mix') {
+    const preset = presets.value.find(p => p.id === target.id);
+    if (!preset) throw Error('这份混音配方已不可用，请返回重新选择');
+    choose(preset);
+  }
+  launched = true;
+  try { await start(); }
+  catch (error) { launched = false; throw error; }
+}
+const playerCourse = computed(() => ({
+  id: props.playTarget?.id || '',
+  title: guide.value?.title || selected.value?.title || (props.mode === 'mix' ? '环境音混音' : '引导练习'),
+  coverUrl: demoMediaUrl(guide.value?.coverUrl || noises.value.find(n => tracks.value.some(t => t.noiseId === n.id))?.coverUrl || '/static/prototype/4ddf17d53d3d.jpg'),
+  totalSeconds: props.playTarget?.seconds || 0,
+}));
 async function start() {
   const seconds=Number(planned.value);
   if (!Number.isSafeInteger(seconds) || seconds<1) throw Error('请输入正整数秒数');
@@ -109,7 +147,7 @@ function sync() {
       await sound.retry();
       if (sound.status==='active') await checkpoint('pause');
     }
-    await load();
+    await preparePlayer();
   });
 }
 const ticker=setInterval(()=>{
@@ -120,7 +158,7 @@ const ticker=setInterval(()=>{
   } else if (sound.due) void run(async()=>{await checkpoint('heartbeat');await sound?.renew();});
 },200);
 watch(()=>[props.visible,props.guideId],()=>{
-  if (props.visible) void run(load);
+  if (props.visible) void run(props.playTarget && !launched ? preparePlayer : load);
   else if (!sound?.background) { sound?.pauseNative(); void run(async()=>{if(sound?.status==='active')await checkpoint('pause');}); }
 },{immediate:true});
 onBeforeUnmount(()=>{
@@ -132,7 +170,25 @@ function detail(id:string) { uni.navigateTo({url:'/pages/meditation-detail/index
 function mixer() { uni.navigateTo({url:'/pages/mixer/index'}); }
 </script>
 <template>
-  <PageShell home><view class="audio-page">
+  <PlayerScene v-if="playTarget" embedded-practice :course="playerCourse" from-home :source-label="mode==='guide'?'引导练习':'环境音混音'" :practice-playing="voices.some(v=>v.playing)">
+    <view class="practice-controls">
+      <text v-if="error" role="alert">{{ error }}</text><button v-if="error" :disabled="busy" @click="sync">重新同步</button>
+      <view v-if="!authenticated && !busy"><text v-for="a in agreements" :key="a.type">{{a.title}} · {{a.content}}</text>
+        <button v-if="agreements.length===2" @click="login">同意以上协议并微信登录</button><text v-else>请在微信小程序登录后练习</text></view>
+      <text v-if="busy && !receipt">正在准备音频…</text>
+        <view v-if="receipt" class="receipt">{{ {active:'进行中',paused:'已暂停',completed:'已完成',abandoned:'已放弃'}[receipt.status] }} · 已计入 {{receipt.creditedSeconds}} 秒</view>
+        <view v-for="v in voices" :key="v.id" class="voice">
+          <text>{{v.title}} · {{v.stopped?'已停止':v.muted?'静音':v.playing?'播放中':'已暂停'}} · {{Math.floor(v.position)}} 秒 · {{Math.round(v.volume*100)}}%</text>
+          <template v-if="ongoing && receipt?.status==='active' && mode==='mix' && !v.stopped"><button :disabled="busy" class="mute" @click="run(()=>sound!.toggle(v.id,false))">{{v.muted?'取消静音':'静音'}}</button><button :disabled="busy" class="stop-track" @click="run(()=>sound!.toggle(v.id,true))">停止此轨</button></template>
+        </view>
+        <view v-if="ongoing">
+          <button v-if="receipt?.status==='active'" class="pause" :disabled="busy" @click="run(()=>checkpoint('pause'))">暂停练习</button>
+          <button v-else class="resume" :disabled="busy" @click="run(()=>checkpoint('resume'))">恢复练习</button>
+          <button class="finish" :disabled="busy" @click="run(()=>checkpoint('finish'))">完成练习</button>
+        </view><text v-if="daily" class="stats">{{daily.from}} 上海 · 有效 {{daily.totalSeconds}} 秒 · 完成 {{daily.completedSessions}} 次</text>
+    </view>
+  </PlayerScene>
+  <PageShell v-else home><view class="audio-page">
     <text class="title">{{ mode==='mix'?'环境音混音':mode==='guide'?guide?.title:'引导冥想' }}</text>
     <text v-if="error" class="err" role="alert">{{ error }}</text><button v-if="error" class="sync" :disabled="busy" @click="sync">重新同步</button>
     <template v-if="mode==='list'">
@@ -162,22 +218,13 @@ function mixer() { uni.navigateTo({url:'/pages/mixer/index'}); }
           <button v-if="mode==='guide'" class="background" :disabled="busy" @click="background=!background">{{background?'单轨后台播放':'前台播放'}} · 切换模式</button>
           <!-- #endif -->
           <label>计划时长（秒）<input v-model="planned" type="number" maxlength="10"/></label>
-          <button class="start" :disabled="busy || (mode==='mix' && dirty)" @click="run(start)">开始{{mode==='mix'?'配方':'引导'}}练习</button></view>
-        <view v-if="receipt" class="receipt">{{ {active:'进行中',paused:'已暂停',completed:'已完成',abandoned:'已放弃'}[receipt.status] }} · 已计入 {{receipt.creditedSeconds}} 秒</view>
-        <view v-for="v in voices" :key="v.id" class="voice">
-          <text>{{v.title}} · {{v.stopped?'已停止':v.muted?'静音':v.playing?'播放中':'已暂停'}} · {{Math.floor(v.position)}} 秒 · {{Math.round(v.volume*100)}}%</text>
-          <template v-if="ongoing && receipt?.status==='active' && mode==='mix' && !v.stopped"><button :disabled="busy" class="mute" @click="run(()=>sound!.toggle(v.id,false))">{{v.muted?'取消静音':'静音'}}</button><button :disabled="busy" class="stop-track" @click="run(()=>sound!.toggle(v.id,true))">停止此轨</button></template>
-        </view>
-        <view v-if="ongoing">
-          <button v-if="receipt?.status==='active'" class="pause" :disabled="busy" @click="run(()=>checkpoint('pause'))">暂停练习</button>
-          <button v-else class="resume" :disabled="busy" @click="run(()=>checkpoint('resume'))">恢复练习</button>
-          <button class="finish" :disabled="busy" @click="run(()=>checkpoint('finish'))">完成练习</button>
-        </view><text v-if="daily" class="stats">{{daily.from}} 上海 · 有效 {{daily.totalSeconds}} 秒 · 完成 {{daily.completedSessions}} 次</text>
+          <button class="start" :disabled="busy || (mode==='mix' && dirty)" @click="run(openPlayer)">开始{{mode==='mix'?'配方':'引导'}}练习</button></view>
       </template>
     </template>
   </view></PageShell>
 </template>
 <style scoped>
+.practice-controls {width:100%;max-width:335px;text-align:center;color:#c8e3db}.practice-controls text{display:block;margin:10px 0}.practice-controls button{margin:10px auto;padding:4px 16px;border-radius:14px;background:#a9dcc9;color:#123c33;font-size:15px}
 .audio-page {padding:calc(var(--top) + 10px) 20px 80px;color:var(--text,#fff);}
 .title,.heading,.detail text,.detail,.stats,.receipt,.audio-page label {display:block;margin:12px 0;}
 .title {font-size:24px;font-weight:700;}

@@ -11,7 +11,7 @@ import { useMixerPreviewStore } from '../stores/mixer-preview';
 import { usePreviewPreferences } from '../stores/preview-preferences';
 import type { Course } from '../../../../contracts/models';
 import type { PlayerTransitionState } from '../composables/usePlayerTransition';
-const props = defineProps<{ course?: Pick<Course, 'id' | 'title' | 'coverUrl' | 'totalSeconds'> | null; fromHome?: boolean; sourceLabel?: string; transitionState?: PlayerTransitionState }>();
+const props = defineProps<{ course?: Pick<Course, 'id' | 'title' | 'coverUrl' | 'totalSeconds'> | null; fromHome?: boolean; sourceLabel?: string; practicePlaying?: boolean; embeddedPractice?: boolean; transitionState?: PlayerTransitionState }>();
 const emit = defineEmits<{ (event: 'close'): void }>();
 const { notice } = useScreenPreview(5);
 const { navigating, navigate } = usePreviewNavigation();
@@ -73,12 +73,14 @@ function back() { playing.value = false; if (props.transitionState?.nativeOpen) 
     <view class="player-content screen-content">
       <!-- Keep 240/168px geometry aligned with useCardExpansion's destination. -->
       <view class="player-disc">
-        <view class="player-halo" :class="{ 'is-breathing': playing && visible && !transitionPreview }" />
+        <view class="player-halo" :class="{ 'is-breathing': (embeddedPractice ? practicePlaying : playing) && visible && !transitionPreview }" />
         <view class="player-ring outer-ring" /><view class="player-ring inner-ring" />
         <image class="player-artwork" :style="transitionPreview ? 'visibility:hidden' : ''" mode="aspectFill" :src="artwork" />
       </view>
       <text class="player-title">{{ selectedCourse?.title || '星空身体扫描' }}</text>
       <text class="player-subtitle">{{ fromSelection ? selectionLabel : '林涧 · 系列《深度放松》 · 第 5 集' }}</text>
+      <slot v-if="embeddedPractice" />
+      <template v-else>
       <view class="player-progress">
         <slider class="player-slider" aria-label="播放进度" :disabled="!duration || blocked" :block-size="14" :value="progress" @changing="seek" @change="seek" active-color="#3FB3A3" background-color="rgba(255,255,255,.2)" block-color="#ffffff" />
         <view class="player-times"><text>{{ duration ? timeLabel(elapsed) : '--:--' }}</text><text>{{ duration ? `-${timeLabel(duration - elapsed)}` : '时长待配置' }}</text></view>
@@ -97,6 +99,7 @@ function back() { playing.value = false; if (props.transitionState?.nativeOpen) 
         <MotionButton class="player-tool player-like" feedback="icon" :aria-label="liked ? '取消喜欢' : '喜欢'" :aria-pressed="liked ? 'true' : 'false'" data-action="已喜欢" :busy="blocked" @click="liked = !liked"><AppIcon :asset="liked ? 'fas-heart-3fb3a3' : 'far-heart-a8c5bd'" /><text>{{ liked ? '已喜欢' : '喜欢' }}</text></MotionButton>
       </view>
       <text class="player-demo-note">界面演示 · 暂无音频{{ shuffled ? ' · 随机模式' : '' }}</text>
+      </template>
     </view>
   </ScreenFrame>
       </view>
