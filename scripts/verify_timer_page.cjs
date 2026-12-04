@@ -33,7 +33,7 @@ async function verify(mini) {
   async function tap(selector) {
     const button = await until(async () => {
       const el = await get(selector);
-      return el && String(await el.property('disabled')) !== 'true' ? el : null;
+      return el && String(await el.attribute('disabled')) !== 'true' ? el : null;
     }, selector);
     await button.tap();
   }

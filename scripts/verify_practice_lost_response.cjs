@@ -25,7 +25,7 @@ function relay(proofs) {
     const action=event ? JSON.parse(bytes.toString()).action:null;
     const upstream=http.request({hostname:'127.0.0.1',port:18081,method:req.method,path:req.url,
       headers:{...req.headers,host:'127.0.0.1:18081'}},reply=>{
-      if (['pause','finish'].includes(action) && reply.statusCode===200) {
+      if (action && action === proofs.armed && reply.statusCode===200) {
         const fingerprint=crypto.createHash('sha256').update(path).update(req.headers['idempotency-key']).update(bytes).digest('hex');
         if (!proofs[action]) {
           proofs[action]={fingerprint,replays:0,release:false};
@@ -66,6 +66,7 @@ async function main() {
    }
    if(await c.$('.finish')) {assert.ok(process.argv.includes('--close-previous-probe'),'Dedicated project has unfinished practice');await tap('.abandon');await until(async()=>!(await c.$('.finish')),'previous probe closed');}
    await toggleTimer(scene, '开始计时', until);await until(()=>c.$('.finish'),'timer started');await delay(1500);
+   proofs.armed = 'pause';
    await toggleTimer(scene, '暂停练习', until);await until(()=>c.$('.retry'),'lost pause');proofs.pause.release=true;await tap('.retry');
    assert.equal(await until(async()=>(await (await scene.$('.player-subtitle')).text()).endsWith('已暂停')?'paused':null,'recovered pause'),'paused');
    await tap('.abandon');await until(async()=>(await (await scene.$('.player-subtitle')).text()).endsWith('已放弃'),'abandoned');
@@ -76,6 +77,7 @@ async function main() {
    c=await until(async()=>{const p=await mini.currentPage();if(p.path!=='pages/player/index')return null;
      for(const e of await p.$$('[u-i]')) if(await e.$('.practice-controls'))return e;},'practice player');
    await until(async()=>Number((await content('.voice')).match(/播放中 · (\d+) 秒/)?.[1])>=2,'native audio');
+   proofs.armed = 'finish';
    await tap('.finish');
    const retry = await until(async () => {
      for (const button of await c.$$('button')) {
