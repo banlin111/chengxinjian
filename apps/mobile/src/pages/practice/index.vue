@@ -2,10 +2,11 @@
 import PlayerScene from '../../components/PlayerScene.vue';
 import { usePlayerTransition } from '../../composables/usePlayerTransition';
 import { computed, ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onShow, onHide } from '@dcloudio/uni-app';
 import { config } from '../../config';
 import { hasSession, catalogGet } from '../../services/user-session';
-import { todayStats } from '../../services/timer-practice';
+import TimerPractice from '../../components/TimerPractice.vue';
+import { todayStats, timerPresentation } from '../../services/timer-practice';
 import type { PracticeStats } from '../../../../../contracts/models';
 
 const daily = ref<PracticeStats | null>(null);
@@ -43,11 +44,17 @@ import AppIcon from '../../components/AppIcon.vue';
 import { useScreenPreview } from '../../composables/useScreenPreview';
 const { busy: previewBusy, notice, action } = useScreenPreview(10);
 const { state: playerTransition, busy: playerBusy, open: openPlayer, close: closePlayer } = usePlayerTransition(true);
+const visible = ref(true);
+onShow(() => { visible.value = true; });
+onHide(() => { visible.value = false; });
+function dismissPlayer() {
+  closePlayer();
+  if (!config.useMock) void readCalendar();
+}
 const busy = computed(() => previewBusy.value || playerBusy.value);
 function startPractice() {
   if (busy.value) return;
-  if (!config.useMock) { uni.navigateTo({ url: '/pages/timer/index' }); return; }
-  openPlayer(sampleCourses[0], { from: 'practice', label: '练习打卡', selector: '#practice-player-origin', artwork: false });
+  openPlayer(config.useMock ? sampleCourses[0] : timerPresentation, { from: 'practice', label: '练习打卡', selector: '#practice-player-origin', artwork: false });
 }
 </script>
 
@@ -55,7 +62,7 @@ function startPractice() {
   <!-- #ifdef MP-WEIXIN -->
   <page-meta :page-style="playerTransition.nativeOpen ? 'overflow:hidden' : ''" />
   <page-container v-if="playerTransition.nativeOpen" :show="playerTransition.nativeOpen" :duration="0" :overlay="false" :z-index="1000"
-    custom-style="height:0;background:transparent;" @beforeleave="closePlayer" />
+    custom-style="height:0;background:transparent;" @beforeleave="dismissPlayer" />
   <!-- #endif -->
 
 <ScreenFrame :screen="10" primary gradient>
@@ -113,5 +120,6 @@ function startPractice() {
 </view>
 
 </ScreenFrame>
-  <PlayerScene v-if="playerTransition.nativeOpen || playerTransition.expansion" :transition-state="playerTransition" @close="closePlayer" />
+  <TimerPractice v-if="!config.useMock && playerTransition.nativeOpen" class="live-timer" :visible="visible" :transition-state="playerTransition" @close="dismissPlayer" />
+  <PlayerScene v-else-if="playerTransition.nativeOpen || playerTransition.expansion" :transition-state="playerTransition" @close="closePlayer" />
 </template>

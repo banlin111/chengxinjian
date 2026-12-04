@@ -11,7 +11,7 @@ import { useMixerPreviewStore } from '../stores/mixer-preview';
 import { usePreviewPreferences } from '../stores/preview-preferences';
 import type { Course } from '../../../../contracts/models';
 import type { PlayerTransitionState } from '../composables/usePlayerTransition';
-const props = defineProps<{ course?: Pick<Course, 'id' | 'title' | 'coverUrl' | 'totalSeconds'> | null; fromHome?: boolean; sourceLabel?: string; practicePlaying?: boolean; embeddedPractice?: boolean; transport?: { playing: boolean; position: number; sleepMinutes: number }; transitionState?: PlayerTransitionState }>();
+const props = defineProps<{ course?: Pick<Course, 'id' | 'title' | 'coverUrl' | 'totalSeconds'> | null; fromHome?: boolean; sourceLabel?: string; practicePlaying?: boolean; toggleLabel?: string; toggleDisabled?: boolean; embeddedPractice?: boolean; transport?: { playing: boolean; position: number; sleepMinutes: number }; transitionState?: PlayerTransitionState }>();
 const emit = defineEmits<{ (event: 'close' | 'toggle'): void; (event: 'seek' | 'rate' | 'sleep', value: number): void }>();
 const { notice } = useScreenPreview(5);
 const { navigating, navigate } = usePreviewNavigation();
@@ -30,9 +30,9 @@ const choosing = ref(false);
 const animating = computed(() => Boolean(props.transitionState?.expansion));
 const transitionPreview = computed(() => Boolean(props.transitionState && !props.transitionState.ready));
 const blocked = computed(() => navigating.value || choosing.value || transitionPreview.value);
-const selectedCourse = computed(() => props.transitionState?.course ?? props.course);
+const selectedCourse = computed(() => props.course ?? props.transitionState?.course);
 const fromSelection = computed(() => Boolean(props.transitionState) || props.fromHome);
-const selectionLabel = computed(() => props.transitionState?.sourceLabel || props.sourceLabel || '首页精选');
+const selectionLabel = computed(() => props.sourceLabel || props.transitionState?.sourceLabel || '首页精选');
 const duration = computed(() => Math.max(0, selectedCourse.value?.totalSeconds ?? 1800));
 const elapsed = computed(() => props.transport && !scrubbing.value
   ? Math.floor(props.transport.position) : Math.floor(progress.value * duration.value / 100));
@@ -99,7 +99,8 @@ function back() { previewPlaying.value = false; if (props.transitionState?.nativ
       <view class="player-controls">
         <MotionButton class="player-control shuffle-control" :disabled="embeddedPractice" :class="{ 'control-active': shuffled }" feedback="icon" aria-label="随机播放" :aria-pressed="shuffled ? 'true' : 'false'" data-action="shuffle" :busy="blocked" @click="transport ? stepPreview() : shuffled = !shuffled"><AppIcon asset="fas-shuffle-f2eee4" /><view class="mode-dot" :class="{ 'mode-enabled': shuffled }" /></MotionButton>
         <MotionButton class="player-control step-control" :disabled="embeddedPractice" feedback="icon" aria-label="上一首" data-action="backward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-backward-step-ffffff" /></MotionButton>
-        <MotionButton class="player-toggle" feedback="icon" :aria-label="transport ? (playing ? '暂停音频' : '播放音频') : '播放状态切换'" :aria-pressed="playing ? 'true' : 'false'" data-action="播放状态切换" :busy="blocked" @click="togglePlayback"><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></MotionButton>
+        <button v-if="toggleLabel" class="player-toggle" :aria-label="toggleLabel" :aria-pressed="playing" :disabled="toggleDisabled || blocked" @tap="togglePlayback"><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></button>
+        <MotionButton v-else class="player-toggle" feedback="icon" :aria-label="transport ? (playing ? '暂停音频' : '播放音频') : '播放状态切换'" :aria-pressed="playing ? 'true' : 'false'" data-action="播放状态切换" :busy="blocked" @click="togglePlayback"><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></MotionButton>
         <MotionButton class="player-control step-control" :disabled="embeddedPractice" feedback="icon" aria-label="下一首" data-action="forward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-forward-step-ffffff" /></MotionButton>
         <MotionButton class="player-control speed-control" :disabled="embeddedPractice" feedback="icon" aria-label="切换倍速" data-action="切换倍速" :busy="blocked" @click="selectOption('speed')"><text>{{ speed }}x</text></MotionButton>
       </view>

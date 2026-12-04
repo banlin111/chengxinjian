@@ -2,6 +2,7 @@
 import { mediaTitle } from '../../services/media-route';
 import { ref } from 'vue';
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
+import TimerPractice from '../../components/TimerPractice.vue';
 import PracticeAudio from '../../components/PracticeAudio.vue';
 import CourseLessonPlayer from '../../components/CourseLessonPlayer.vue';
 import PlayerScene from '../../components/PlayerScene.vue';
@@ -23,9 +24,14 @@ const lessonTitle = ref('');
 const lessonPlayer = ref<InstanceType<typeof CourseLessonPlayer> | null>(null);
 const practice = ref<{ mode: 'guide' | 'mix'; id: string; seconds: number; background: boolean }>();
 const visible = ref(true);
+const timerPlayer = ref(false);
 onHide(() => { visible.value = false; lessonPlayer.value?.hide(); });
 onShow(() => { visible.value = true; lessonPlayer.value?.show(); });
 onLoad(options => {
+  if (!config.useMock && options?.from === 'practice') {
+    timerPlayer.value = true;
+    return;
+  }
   if (!config.useMock && options?.practice) {
     const seconds = Number(options.seconds);
     if ((options.practice === 'guide' || options.practice === 'mix') && typeof options.id === 'string' && options.id && Number.isSafeInteger(seconds) && seconds > 0) {
@@ -52,7 +58,8 @@ onLoad(options => {
 });
 </script>
 <template>
-  <PracticeAudio v-if="practice" :mode="practice.mode" :guide-id="practice.id" :play-target="practice" :visible="visible" />
+  <TimerPractice v-if="timerPlayer" class="live-timer" :visible="visible" />
+  <PracticeAudio v-else-if="practice" :mode="practice.mode" :guide-id="practice.id" :play-target="practice" :visible="visible" />
   <CourseLessonPlayer v-else-if="lessonId" ref="lessonPlayer" :lesson-id="lessonId" :title="lessonTitle" />
   <ScreenFrame v-else-if="invalid" :screen="5"><view class="page-header"><text class="page-title">暂时找不到这段音频</text><text class="page-subtitle">请返回重新选择。</text></view></ScreenFrame>
   <PlayerScene v-else :course="selectedCourse" :from-home="fromHome" :source-label="sourceLabel" />

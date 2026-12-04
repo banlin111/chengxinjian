@@ -4,6 +4,10 @@ import { operationId } from './course-session';
 import { ApiError } from './http';
 import { catalogGet as get, practiceWrite as request } from './user-session';
 
+export const timerPresentation = {
+  id: 'timer', title: '定时静坐', coverUrl: '/static/reference/mountain.jpg', totalSeconds: 300,
+};
+
 type Write = { key: string; path: string; data: PracticeStart | PracticeEvent };
 type Journal = { id?: string; pending?: Write };
 const sessions = '/practice/sessions';
