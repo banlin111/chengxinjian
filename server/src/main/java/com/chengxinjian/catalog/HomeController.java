@@ -13,12 +13,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class HomeController {
     private final CourseCatalog catalog;
+    private final PracticeAudioCatalog audio;
     private final LearningHistory history;
     private final Notices notices;
     private final PracticeCheckins checkins;
 
-    HomeController(CourseCatalog catalog, LearningHistory history, Notices notices, PracticeCheckins checkins) {
+    HomeController(CourseCatalog catalog, PracticeAudioCatalog audio, LearningHistory history, Notices notices, PracticeCheckins checkins) {
         this.catalog = catalog;
+        this.audio = audio;
         this.history = history;
         this.notices = notices;
         this.checkins = checkins;
@@ -36,7 +38,7 @@ public class HomeController {
         int featured = Math.min(1, courses.size());
         var resume = user == null ? null : history.latestUnfinished(user.id());
         var checkin = user == null ? new PracticeCheckins.Current(0, false) : checkins.current(user.id());
-        return ApiResponse.ok(new Home("你好，涧友", resume, courses.subList(0, featured), List.of(),
+        return ApiResponse.ok(new Home("你好，涧友", resume, courses.subList(0, featured), audio.newestVisibleMeditations(user, 6),
             courses.subList(featured, courses.size()), notices.latest(user, 3), List.of(), checkin.checkedInToday(), checkin.streakDays()));
     }
 }

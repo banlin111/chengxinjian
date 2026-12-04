@@ -323,6 +323,28 @@ class PracticeIntegrationTest {
             """,id,kind,kind,category,cover,file,at,at);
         fixtureAudio.add(id);return id;
     }
+    @Test void homeMeditationsUseVisibleAudioAndTheDetailAccessPolicy() throws Exception {
+        var expected = new ArrayList<String>();
+        for (int i=0; i<7; i++) expected.add(audioFixture("meditation"));
+        expected.sort(String::compareTo);
+        String first = expected.getFirst();
+        jdbc.update("UPDATE practice_audio SET access_policy='member' WHERE id=?", first);
+        String draft = audioFixture("meditation");
+        jdbc.update("UPDATE practice_audio SET status='draft' WHERE id=?", draft);
+        String revoked = audioFixture("meditation");
+        jdbc.update("UPDATE media_asset SET review_status='rejected' WHERE id=(SELECT asset_id FROM practice_audio WHERE id=?)", revoked);
+        audioFixture("noise");
+        var home = http(get("/api/v1/home"), null, null, 200).path("data").path("recommendedMeditations");
+        assertThat(home.findValuesAsText("id")).containsExactlyElementsOf(expected.subList(0,6));
+        var detail = http(get("/api/v1/meditations/" + first), null, null, 200).path("data");
+        assertThat(home.get(0)).isEqualTo(detail);
+        assertThat(home.get(0).path("access").path("allowed").asBoolean()).isFalse();
+        assertThat(home.get(0).has("assetId")).isFalse();
+        jdbc.update("UPDATE practice_audio SET created_at=? WHERE id=?", Timestamp.from(START.plusSeconds(1)),expected.getLast());
+        var latest = http(get("/api/v1/home"), token, null, 200).path("data").path("recommendedMeditations");
+        assertThat(latest.get(0).path("id").asText()).isEqualTo(expected.getLast());
+    }
+
     String bound(String kind,String target,String session) throws Exception {
         return write("/api/v1/playbacks",uuid(),Map.of("target",Map.of("kind",kind,"id",target),
             "platform","wechat_ios","practiceSessionId",session),200).path("playbackId").asText();

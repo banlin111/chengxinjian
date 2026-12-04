@@ -69,6 +69,11 @@ public class PracticeAudioCatalog {
         return out;
     }
 
+    List<ObjectNode> newestVisibleMeditations(UserPrincipal user, int limit) {
+        return jdbc.query(SELECT + FROM + " WHERE c.kind='meditation' AND " + VISIBLE +
+            " ORDER BY c.created_at DESC,c.id LIMIT ?", (r,n) -> row(r,user,null), limit);
+    }
+
     List<ObjectNode> searchItems(List<String> ids,UserPrincipal user) {
         return JdbcClient.create(jdbc).sql(SELECT+FROM+" WHERE "+VISIBLE+" AND c.kind='meditation' AND c.id IN (:ids)")
             .param("ids",ids).query((r,n)->row(r,user,null)).list();

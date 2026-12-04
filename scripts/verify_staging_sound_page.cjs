@@ -10,7 +10,7 @@ async function run(mini) {
   let page, component;
   async function current(path) {
     page = await until(async()=>{const p=await mini.currentPage();return p.path===path ? p:null;},path);
-    component = await until(()=>page.$('.live-audio'),'product audio page');
+    component = await until(()=>page.$(path==='pages/player/index'?'practice-audio':'.live-audio'),'product audio page');
   }
   async function enter(path) { await mini.reLaunch('/'+path); await current(path); }
   const elements = s=>component.$$(s);
@@ -33,10 +33,27 @@ async function run(mini) {
     assert.ok((await Promise.all(docs.map(el=>el.text()))).filter(t=>t.includes('仅供测试')).length===2);
     await tap('.consent'); await until(()=>component.$('.stats'),'login receipt');return true;
   }
+  async function openPlayer() {
+    await tap('.start');
+    await current('pages/player/index');
+    await awaitText('.voice','播放中');
+  }
+  async function backTo(path) {
+    await mini.navigateBack();
+    await current(path);
+  }
+  async function guideFromHome() {
+    const home = await mini.reLaunch('/pages/home/index');
+    const card = await until(()=>home.$('.meditation-card'),'home meditation card');
+    await card.tap();
+    await current('pages/meditation-detail/index');
+    await awaitText('.detail','Clarté Mentale');
+    await loginIfNeeded();
+  }
   async function background() {
-  await tap('.background');await tap('.start');await awaitText('.voice','播放中');
+  await tap('.background');await openPlayer();
   await mini.navigateTo('/pages/search/index');
-  await delay(3500);await mini.navigateBack();await current('pages/meditation-detail/index');
+  await delay(3500);await backTo('pages/player/index');
   await awaitText('.receipt','进行中');
   const clock=await awaitText('.voice','播放中');
   assert.ok(Number(clock.match(/· (\d+) 秒/)[1])>=2);
@@ -44,7 +61,7 @@ async function run(mini) {
   console.log(JSON.stringify({singleBackgroundManager:clock,scope:'IDE page hidden, no physical lock screen'}));
   }
   if (process.argv.includes('--background-only')) {
-    await enter('pages/meditation/index');await tap('.guide-row');await current('pages/meditation-detail/index');
+    await guideFromHome();
     await until(()=>component.$('.background'),'single track mode');await background();return;
   }
   await enter('pages/mixer/index');
@@ -73,7 +90,7 @@ async function run(mini) {
     const v=await Promise.all(s.map(e=>e.property('value')));return v.map(Number);
   },'restored slider values');
   assert.deepEqual(volumes,[35,70]);console.log(JSON.stringify({restoredVolumes:volumes}));
-  await tap('.start');
+  await openPlayer();
   await awaitText('.receipt','进行中');
   let overlapStart, overlapEnd;
   const positions = await until(async()=>{
@@ -90,7 +107,8 @@ async function run(mini) {
   const after=await until(async()=>{const s=await text('.stats');return s!==before?s:null;},'day update');
   console.log(JSON.stringify({savedAfterLogin:true,volumes,positions,observedTogetherMs:overlapEnd-overlapStart,finalPositions,mix,before,after}));
   // Change the live mix independently of the saved preset.
-  await tap('.start');await awaitText('.voice','播放中');
+  await backTo('pages/mixer/index');
+  await openPlayer();
   await tap('.mute',0);await awaitText('.voice','静音');
   const mutedAt=Number((await text('.voice')).match(/· (\d+) 秒/)[1]);
   await delay(1500);
@@ -100,9 +118,9 @@ async function run(mini) {
   await until(async()=>{const v=await elements('.voice');return v.length===2 && (await v[1].text()).includes('播放中');},'other track still playing');
   await tap('.finish');await awaitText('.receipt','已完成');
   console.log(JSON.stringify({muted:true,unmuted:true,stoppedOne:true,otherPlaying:true}));
-  await enter('pages/meditation/index');await tap('.guide-row');await current('pages/meditation-detail/index');
+  await guideFromHome();
   await awaitText('.detail','Clarté Mentale');
-  await tap('.start');await awaitText('.voice','播放中');
+  await openPlayer();
   await until(async()=>Number((await text('.voice')).match(/播放中 · (\d+) 秒/)?.[1])>=2,'guided clock');
   await tap('.pause');const paused=await awaitText('.receipt','已暂停');
   // The 120-second capability is now within its renewal window.
@@ -110,6 +128,7 @@ async function run(mini) {
   await tap('.resume');await awaitText('.voice','播放中');
   await delay(1300);await tap('.finish');const guided=await awaitText('.receipt','已完成');
   console.log(JSON.stringify({guidedPause:paused,guidedFinish:guided,pausedMillis:93000}));
+  await backTo('pages/meditation-detail/index');
   await background();
 }
 (async()=>{const m=await automator.connect({wsEndpoint:'ws://127.0.0.1:9431'});try{await run(m);}finally{m.disconnect();}})().catch(e=>{console.error(e.stack);process.exitCode=1;});
