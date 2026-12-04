@@ -10,7 +10,14 @@ async function run(mini) {
   let page, component;
   async function current(path) {
     page = await until(async()=>{const p=await mini.currentPage();return p.path===path ? p:null;},path);
-    component = await until(()=>page.$(path==='pages/player/index'?'practice-audio':'.live-audio'),'product audio page');
+    component = await until(async () => {
+      if (path !== 'pages/player/index') return page.$('.live-audio');
+      // uni-app registers the native component under a generated id on this route.
+      for (const candidate of await page.$$('[u-i]')) {
+        if (await candidate.$('.practice-controls')) return candidate;
+      }
+      return null;
+    }, 'product audio page');
   }
   async function enter(path) { await mini.reLaunch('/'+path); await current(path); }
   const elements = s=>component.$$(s);
@@ -27,11 +34,11 @@ async function run(mini) {
     },fragment);
   }
   async function loginIfNeeded() {
-    await until(async()=>await component.$('.consent') || await component.$('.stats'),'auth state');
+    await until(async()=>await component.$('.consent') || await component.$('.start'),'auth state');
     if (!await component.$('.consent')) return false;
     const docs=await elements('.detail');
     assert.ok((await Promise.all(docs.map(el=>el.text()))).filter(t=>t.includes('仅供测试')).length===2);
-    await tap('.consent'); await until(()=>component.$('.stats'),'login receipt');return true;
+    await tap('.consent'); await until(()=>component.$('.start'),'authenticated controls');return true;
   }
   async function openPlayer() {
     await tap('.start');
@@ -45,7 +52,9 @@ async function run(mini) {
   async function guideFromHome() {
     const home = await mini.reLaunch('/pages/home/index');
     const card = await until(()=>home.$('.meditation-card'),'home meditation card');
-    await card.tap();
+    const button = await card.$('button');
+    assert.ok(button, 'home meditation button');
+    await button.tap();
     await current('pages/meditation-detail/index');
     await awaitText('.detail','Clarté Mentale');
     await loginIfNeeded();
@@ -66,7 +75,6 @@ async function run(mini) {
   }
   await enter('pages/mixer/index');
   await loginIfNeeded();
-  const before=await text('.stats');
   const rows = await elements('.choose');assert.equal(rows.length,2);
   await tap('.choose',0);await tap('.choose',1);
   const sliders=await until(async()=>{const items=await elements('slider');return items.length===2?items:null;},'two selected tracks');
@@ -92,6 +100,7 @@ async function run(mini) {
   assert.deepEqual(volumes,[35,70]);console.log(JSON.stringify({restoredVolumes:volumes}));
   await openPlayer();
   await awaitText('.receipt','进行中');
+  const before=await awaitText('.stats','有效');
   let overlapStart, overlapEnd;
   const positions = await until(async()=>{
     const err=await text('.err');if(err)throw Error('Mix: '+err);
@@ -104,7 +113,7 @@ async function run(mini) {
   const credit=Number(mix.match(/已计入 (\d+) 秒/)[1]);assert.ok(credit>0 && credit<=20);
   const finalPositions=await Promise.all((await elements('.voice')).map(async e=>Number((await e.text()).match(/· (\d+) 秒/)?.[1])));
   assert.ok(finalPositions.every(n=>n>=20));
-  const after=await until(async()=>{const s=await text('.stats');return s!==before?s:null;},'day update');
+  const after=await until(async()=>{const s=await text('.stats');return s && s!==before?s:null;},'day update');
   console.log(JSON.stringify({savedAfterLogin:true,volumes,positions,observedTogetherMs:overlapEnd-overlapStart,finalPositions,mix,before,after}));
   // Change the live mix independently of the saved preset.
   await backTo('pages/mixer/index');
