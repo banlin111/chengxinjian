@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mediaTitle } from '../../services/media-route';
 import { ref } from 'vue';
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import PracticeAudio from '../../components/PracticeAudio.vue';
@@ -18,6 +19,7 @@ const fromHome = ref(false);
 const sourceLabel = ref('首页精选');
 const invalid = ref(false);
 const lessonId = ref('');
+const lessonTitle = ref('');
 const lessonPlayer = ref<InstanceType<typeof CourseLessonPlayer> | null>(null);
 const practice = ref<{ mode: 'guide' | 'mix'; id: string; seconds: number; background: boolean }>();
 const visible = ref(true);
@@ -31,6 +33,7 @@ onLoad(options => {
     } else invalid.value = true;
     return;
   }
+  lessonTitle.value = mediaTitle(options?.title, '音频课节');
   if (!config.useMock && (options?.lessonId || options?.from === 'course' || options?.from === 'home')) {
     if (typeof options?.lessonId === 'string' && options.lessonId) lessonId.value = options.lessonId;
     else invalid.value = true;
@@ -50,7 +53,7 @@ onLoad(options => {
 </script>
 <template>
   <PracticeAudio v-if="practice" :mode="practice.mode" :guide-id="practice.id" :play-target="practice" :visible="visible" />
-  <CourseLessonPlayer v-else-if="lessonId" ref="lessonPlayer" :lesson-id="lessonId" />
+  <CourseLessonPlayer v-else-if="lessonId" ref="lessonPlayer" :lesson-id="lessonId" :title="lessonTitle" />
   <ScreenFrame v-else-if="invalid" :screen="5"><view class="page-header"><text class="page-title">暂时找不到这段音频</text><text class="page-subtitle">请返回重新选择。</text></view></ScreenFrame>
   <PlayerScene v-else :course="selectedCourse" :from-home="fromHome" :source-label="sourceLabel" />
 </template>

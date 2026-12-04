@@ -3,7 +3,7 @@ import PageShell from './PageShell.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { Agreement, Bootstrap, Practice, PracticeEvent, PracticeStats } from '../../../../contracts/models';
 import { loadAgreements, loadBootstrap, loginWithConsent } from '../services/course-session';
-import { ApiError, session } from '../services/http';
+import { ApiError, get, session } from '../services/http';
 import { inTimerOrder, timerAccount, timerHistory, todayStats } from '../services/timer-practice';
 
 const props = defineProps<{ visible: boolean }>();
@@ -25,6 +25,16 @@ const elapsed = computed(() => timer.value?.status === 'active' && activeFrom
   ? Math.max(0, Math.floor(now.value / 1000) - Math.floor(activeFrom / 1000)) : 0);
 const remaining = computed(() => Math.max(0, (timer.value?.plannedSeconds || 0) - (timer.value?.creditedSeconds || 0) - elapsed.value));
 function shanghaiTime(value: string) { return new Date(Date.parse(value) + 8 * 3600000).toISOString().replace('T', ' ').slice(0, 19); }
+const weekStats = ref<PracticeStats | null>(null);
+const week = computed(() => {
+  const today = stats.value?.from || new Date(now.value + 8 * 3600000).toISOString().slice(0, 10);
+  const date = new Date(today + 'T00:00:00Z');
+  const monday = date.getTime() - ((date.getUTCDay() + 6) % 7) * 86400000;
+  return Array.from('一二三四五六日', (label, index) => {
+    const key = new Date(monday + index * 86400000).toISOString().slice(0, 10);
+    return { key, label, today: key === today, checked: weekStats.value?.daily.some(d => d.date === key && d.checkedIn) };
+  });
+});
 function clock(seconds: number) { return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'); }
 async function readRecords(number = 1) {
   const [list, daily] = await Promise.all([timerHistory(number), todayStats()]);
@@ -65,7 +75,7 @@ function action(kind: PracticeEvent['action']) {
   void run(() => update(kind, at));
 }
 async function load() {
-  ready.value = false; error.value = ''; activeFrom = 0;
+  ready.value = false; error.value = ''; activeFrom = 0; weekStats.value = null;
   // #ifdef MP-WEIXIN
   try { rules.value = (await loadBootstrap()).practiceRules; }
   catch { rules.value = null; error.value = '练习规则加载失败，请重新同步'; }
@@ -83,6 +93,11 @@ async function load() {
   if (timer.value?.status === 'active') await update('pause', Date.now());
   else await readRecords();
   ready.value = true;
+  const from = week.value[0].key;
+  const to = stats.value?.from || from;
+  // The calendar is supplementary; its availability must not block an active timer.
+  try { weekStats.value = await get<PracticeStats>('/me/practice/stats?from='+from+'&to='+to); }
+  catch { weekStats.value = null; }
 }
 function reload() { void run(load); }
 function login() {
@@ -130,7 +145,19 @@ function openMixer() { uni.navigateTo({url:'/pages/mixer/index', fail:()=>{error
 
 <template>
   <PageShell home><view class="timer-page">
-    <text class="title">定时静坐</text>
+    <text class="title">练习 · 打卡</text>
+    <view class="checkin-card">
+      <text>连续打卡</text>
+      <view class="streak"><text>{{ ready && stats ? stats.streakDays : '—' }}</text> 天</view>
+      <view class="week"><view v-for="day in week" :key="day.key" class="weekday">
+        <text class="day" :class="{ checked: ready && day.checked, today: day.today }">{{ ready && day.checked ? '✓' : day.today ? '今' : '·' }}</text>
+        <text>{{day.label}}</text>
+      </view></view>
+      <text v-if="ready && !weekStats" class="calendar-hint">本周打卡记录暂未加载</text>
+    </view>
+    <view class="panel"><text class="heading">打卡里程碑</text><text>奖励规则待确认</text></view>
+    <view class="panel"><text class="heading">录制上传练习心得</text><text>录制功能待开放</text></view>
+    <text class="section-title">开始练习</text>
     <view class="audio-links"><button @click="openGuides">引导冥想</button><button @click="openMixer">环境音混音</button></view>
     <text v-if="error" class="notice" role="alert">{{ error }}</text>
     <button v-if="error" :disabled="busy" class="retry" @click="reload">重新同步</button>
@@ -154,7 +181,7 @@ function openMixer() { uni.navigateTo({url:'/pages/mixer/index', fail:()=>{error
         </view>
       </view>
       <view v-if="!ongoing" class="panel">
-        <label>计划时长（秒）<input v-model="planned" type="number" maxlength="10" class="duration" /></label>
+        <label>定时静坐 · 计划时长（秒）<input v-model="planned" type="number" maxlength="10" class="duration" /></label>
         <button class="start" :disabled="busy || !ready" @click="start">开始练习</button>
       </view>
       <view v-if="stats" class="panel">
@@ -177,11 +204,17 @@ function openMixer() { uni.navigateTo({url:'/pages/mixer/index', fail:()=>{error
 </template>
 
 <style scoped>
+.checkin-card {margin-top:16px;padding:20px 16px;text-align:center;border:1px solid var(--line);border-radius:18px;background:linear-gradient(135deg,var(--surface),var(--bg));color:var(--text);font-size:13px}
+.streak {margin:6px 0 16px}.streak text {font-size:38px;font-weight:700;line-height:1.1}
+.week {display:flex;justify-content:space-between;gap:2px}.weekday {display:flex;flex:1;flex-direction:column;align-items:center;gap:4px;color:var(--muted);font-size:11px}
+.day {display:flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid var(--line);border-radius:50%}
+.day.today {border:1px dashed var(--accent,currentColor)}.day.checked {background:var(--gold,#e9c08a);color:#183432;border-style:solid}
+.section-title {display:block;margin:20px 0 4px;font-weight:650}.calendar-hint {display:block;margin-top:8px}
 .audio-links {display:flex;gap:10px}.audio-links button{flex:1}
 .timer-page { padding: calc(var(--top) + 12px) 20px 80px; }
 .title, .heading, .countdown, .status, .receipt, .stats, .document text, .history-row text { display: block; }
 .title { font-size: 24px; font-weight: 700; }
-.panel { padding: 16px; margin-top: 16px; border: 1px solid currentColor; border-radius: 16px; }
+.panel { padding: 16px; margin-top: 16px; border: 1px solid var(--line); border-radius: 16px; background:var(--surface); }
 .heading, .status { font-weight: 600; margin-bottom: 6px; }
 .countdown { font-size: 40px; font-variant-numeric: tabular-nums; }
 .actions { display: flex; gap: 8px; }

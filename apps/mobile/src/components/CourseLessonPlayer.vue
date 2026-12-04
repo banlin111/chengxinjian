@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Agreement, Playback, PlaybackAck, PlaybackEvent } from '../../../../contracts/models';
 import { demoMediaUrl } from '../services/media-origin';
 import { ApiError, session } from '../services/http';
 import { loadAgreements, loginWithConsent, operationId, platform, playbackPost, requireWechat } from '../services/course-session';
+import { guestLesson, guestMedia, guestCourse, guestProgress, saveGuestProgress } from '../services/guest-course';
+import LessonAudio from './LessonAudio.vue';
 import ScreenFrame from './ScreenFrame.vue';
 
-const props = defineProps<{ lessonId: string }>();
+const props = defineProps<{ lessonId: string; title?: string }>();
 const owner = getCurrentInstance()?.proxy;
 const agreements = ref<Agreement[]>([]);
 const ticket = ref<Playback | null>(null);
@@ -19,7 +21,12 @@ const playing = ref(false);
 const autoPlay = ref(false);
 const speed = ref(1);
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
-let audio: UniApp.InnerAudioContext | null = null;
+const audio = ref<InstanceType<typeof LessonAudio>>();
+const sample = computed(() => guestLesson(props.lessonId));
+const sampleUrl = ref('');
+const kind = computed(() => ticket.value?.mediaKind || sample.value?.mediaKind);
+const duration = computed(() => ticket.value?.durationSeconds || sample.value?.durationSeconds || 0);
+const url = computed(() => ticket.value ? demoMediaUrl(ticket.value.url) : sampleUrl.value);
 let renewal: ReturnType<typeof setTimeout> | undefined;
 let live = true;
 let hidden = false;
@@ -31,19 +38,22 @@ let pending: Promise<void> = Promise.resolve();
 
 function stopMedia() {
   clearTimeout(renewal);
-  if (audio) { const old = audio; audio = null; old.destroy(); }
+  audio.value?.pause();
   playing.value = false;
   autoPlay.value = false;
 }
 function failed(cause: unknown) {
   if (!live) return;
+  sampleUrl.value = '';
   ticket.value = null;
   stopMedia();
   error.value = cause instanceof Error ? cause.message : '播放失败，请重试';
 }
 function postEvent(kind: PlaybackEvent['kind']) {
   const t = ticket.value;
-  if (!t || !live) return;
+  if (!live) return;
+  if (sample.value) { saveGuestProgress(props.lessonId,current.value); return; }
+  if (!t) return;
   const position = Math.min(t.durationSeconds, Math.floor(current.value));
   const played = kind === 'seek' || kind === 'foreground' ? 0 : Math.max(0, position - lastPosition);
   const payload: PlaybackEvent = {
@@ -63,17 +73,17 @@ function videoTime(event: Event) {
   timeUpdate((event as CustomEvent<{ currentTime: number }>).detail?.currentTime);
 }
 function timeUpdate(value: number) {
-  if (!ticket.value || !Number.isFinite(value) || value < 0) return;
+  if (!url.value || !Number.isFinite(value) || value < 0) return;
   const now = Date.now();
   const distance = value - current.value;
   current.value = value;
   // A discontinuity in the native media clock must not be reported as time learned.
   if (distance < -1 || distance > (now - lastSample) / 1000 * speed.value + 1.5) postEvent('seek');
-  else if (playing.value && now - lastEvent >= ticket.value.heartbeatSeconds * 1000) postEvent('playing');
+  else if (playing.value && now - lastEvent >= (ticket.value?.heartbeatSeconds || 10) * 1000) postEvent('playing');
   lastSample = now;
 }
 function onPlay() {
-  if (playing.value || !ticket.value) return;
+  if (playing.value || !url.value) return;
   playing.value = true;
   lastSample = Date.now();
   postEvent('playing');
@@ -84,17 +94,16 @@ function onPause() {
   postEvent('pause');
 }
 function onEnded() {
-  if (!ticket.value) return;
+  if (!url.value) return;
   playing.value = false;
-  current.value = ticket.value.durationSeconds;
+  current.value = duration.value;
   postEvent('ended');
 }
 function mediaError() { failed(new Error('媒体加载失败，请重新获取播放权限')); }
 function video() { return uni.createVideoContext('lesson-video', owner); }
 function setSpeed(value: number) {
   speed.value = value;
-  if (audio) audio.playbackRate = value;
-  else if (ticket.value?.mediaKind === 'video') video().playbackRate(value);
+  if (kind.value === 'video') video().playbackRate(value);
 }
 function installMedia(t: Playback, position: number, resume: boolean) {
   stopMedia();
@@ -102,21 +111,7 @@ function installMedia(t: Playback, position: number, resume: boolean) {
   lastSample = Date.now();
   autoPlay.value = resume;
   ticket.value = t;
-  if (t.mediaKind === 'audio') {
-    const player = uni.createInnerAudioContext();
-    audio = player;
-    player.startTime = position;
-    player.playbackRate = speed.value;
-    player.autoplay = resume;
-    player.onPlay(() => { if (audio === player) onPlay(); });
-    player.onPause(() => { if (audio === player) onPause(); });
-    player.onEnded(() => { if (audio === player) onEnded(); });
-    player.onTimeUpdate(() => { if (audio === player) timeUpdate(player.currentTime); });
-    player.onError(() => { if (audio === player) failed(new Error('音频加载失败，请重新获取播放权限')); });
-    player.src = demoMediaUrl(t.url);
-  } else {
-    nextTick(() => { if (ticket.value?.url === t.url && speed.value !== 1) video().playbackRate(speed.value); });
-  }
+  if (t.mediaKind === 'video') nextTick(() => { if (ticket.value?.url === t.url && speed.value !== 1) video().playbackRate(speed.value); });
   scheduleRenewal();
 }
 function scheduleRenewal() {
@@ -134,6 +129,15 @@ function scheduleRenewal() {
 }
 async function begin(consent = false) {
   if (busy.value || !live) return;
+  if (sample.value) {
+    error.value = '';
+    try {
+      startPosition.value = current.value = guestProgress(sample.value).resumeSeconds;
+      sampleUrl.value = guestMedia(sample.value);
+      autoPlay.value = true;
+    } catch { failed(new Error('本机演示素材加载失败')); }
+    return;
+  }
   busy.value = true;
   error.value = status.value = '';
   try {
@@ -148,7 +152,7 @@ async function begin(consent = false) {
     lastPosition = t.resumeSeconds;
     sequence = 0;
     lastEvent = Date.now();
-    installMedia(t, t.resumeSeconds, false);
+    installMedia(t, t.resumeSeconds, !hidden);
   } catch (cause) {
     failed(cause);
     if (cause instanceof ApiError && cause.code === 'AGREEMENT_VERSION_CHANGED') {
@@ -160,9 +164,9 @@ async function begin(consent = false) {
 function hide() {
   hidden = true;
   clearTimeout(renewal);
-  if (!ticket.value) return;
+  if (!url.value) return;
   if (playing.value) {
-    if (audio) audio.pause(); else video().pause();
+    if (audio.value) audio.value.pause(); else video().pause();
     playing.value = false;
   }
   postEvent('background');
@@ -175,10 +179,6 @@ function show() {
   postEvent('foreground');
   scheduleRenewal();
 }
-function changeAudioPlayback() {
-  if (!audio) return;
-  if (playing.value) audio.pause(); else audio.play();
-}
 function clock(seconds: number) { return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0'); }
 onMounted(() => begin());
 onBeforeUnmount(() => {
@@ -189,9 +189,10 @@ onBeforeUnmount(() => {
 defineExpose({ hide, show });
 </script>
 <template>
-  <ScreenFrame :screen="5">
+  <LessonAudio v-if="url && kind==='audio'" ref="audio" :url="url" :title="title || '音频课节'" :cover="sample ? guestCourse.coverUrl : ''" label="音频课节" :duration="duration" :initial-time="startPosition" :autoplay="autoPlay" @position="timeUpdate" @play="onPlay" @pause="onPause" @ended="onEnded" @failed="mediaError" @rate="speed=$event" @seek="current=$event;postEvent('seek')" />
+  <ScreenFrame v-else :screen="5">
     <view class="lesson">
-      <text class="lesson-title">{{ ticket?.access.reason === 'trial' ? '课节试听' : '课程播放' }}</text>
+      <text class="lesson-title">{{ title || '课程播放' }}</text>
       <text v-if="error" class="message" role="alert">{{ error }}</text>
       <view v-if="agreements.length">
         <text class="message">登录学习前，请阅读以下协议。</text>
@@ -201,13 +202,12 @@ defineExpose({ hide, show });
         </view>
         <button :disabled="busy" @click="begin(true)">同意以上协议并微信登录</button>
       </view>
-      <view v-else-if="ticket">
-        <video v-if="ticket.mediaKind === 'video'" id="lesson-video" class="media"
-          :key="ticket.url" :src="demoMediaUrl(ticket.url)" :initial-time="startPosition" :autoplay="autoPlay" controls
+      <view v-else-if="url && kind==='video'">
+        <video id="lesson-video" class="media"
+          :key="url" :src="url" :initial-time="startPosition" :autoplay="autoPlay" controls
           @play="onPlay" @pause="onPause" @ended="onEnded" @timeupdate="videoTime"
           @error="mediaError" />
-        <button v-else @click="changeAudioPlayback">{{ playing ? '暂停音频' : '播放音频' }}</button>
-        <text class="message">{{ clock(current) }} / {{ clock(ticket.durationSeconds) }}</text>
+        <text class="message">{{ clock(current) }} / {{ clock(duration) }}</text>
         <picker :range="speeds" :value="speeds.indexOf(speed)" @change="setSpeed(speeds[Number($event.detail.value)])">
           <view class="speed">倍速 {{ speed }}×</view>
         </picker>
@@ -225,6 +225,6 @@ defineExpose({ hide, show });
 .message,.agreement { margin: 12px 0; }
 .body { white-space: pre-wrap; line-height: 1.75; }
 .heading { margin-bottom: 6px; font-weight: 650; }
-.media { width: 100%; }
+.media { width: 100%; aspect-ratio:16/9; height:auto; border-radius:14px; background:#101c1a; }
 .speed { display: inline-block; padding: 8px 12px; border: 1px solid currentColor; border-radius: 8px; }
 </style>

@@ -26,6 +26,7 @@
         "navigationBarTitleText": "课程详情"
       }
     },
+    { "path": "pages/video-player/index", "style": { "navigationBarTitleText": "视频播放" } },
     {
       "path": "pages/player/index",
       "style": {

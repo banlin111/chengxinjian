@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onBeforeUnmount, watch } from 'vue';
 import type { Agreement, Page, Practice, Meditation, Noise, MixTrack, PracticeStats } from '../../../../contracts/models';
+import { practiceAudioRoute } from '../services/media-route';
 import PlayerScene from './PlayerScene.vue';
 import { demoMediaUrl } from '../services/media-origin';
 import PageShell from './PageShell.vue';
@@ -91,7 +92,7 @@ async function openPlayer() {
   if (!id) throw Error('找不到所选音频，请重新选择');
   opening = true;
   try {
-    await uni.navigateTo({url:'/pages/player/index?practice='+props.mode+'&id='+encodeURIComponent(id)+'&seconds='+seconds+'&background='+(background.value?'1':'0')});
+    await uni.navigateTo({url:practiceAudioRoute(mix ? 'mix' : 'guide', id, seconds, background.value)});
   } finally { opening = false; }
 }
 async function preparePlayer() {

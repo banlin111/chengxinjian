@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { demoMediaUrl } from '../../services/media-origin';
 import { computed, ref } from 'vue';
+import { guestPreview, guestCourse } from '../../services/guest-course';
 import ScreenFrame from '../../components/ScreenFrame.vue';
 import MotionButton from '../../components/MotionButton.vue';
 import AppIcon from '../../components/AppIcon.vue';
@@ -54,6 +55,7 @@ function openCourse(item: Pick<CoursePreview, 'id'>) { navigate(`/pages/course-d
   <ScreenFrame :screen="3" primary gradient>
     <view class="courses-content screen-content">
       <text class="courses-title">课程</text>
+      <MotionButton v-if="guestPreview" class="courses-search" :busy="navigating" @click="openCourse(guestCourse)">呼吸节拍 · 视频与音频体验</MotionButton>
       <template v-if="!config.useMock">
         <MotionButton class="courses-search" :busy="navigating" aria-label="搜索课程" @click="navigate('/pages/search/index')">
           <AppIcon asset="fas-magnifying-glass-a8c5bd" /><text>搜索课程</text>

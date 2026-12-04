@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { lessonRoute } from '../../services/media-route';
+import { guestPreview, guestCourse, guestLessons } from '../../services/guest-course';
 import { demoMediaUrl } from '../../services/media-origin';
 import PlayerScene from '../../components/PlayerScene.vue';
 import { usePlayerTransition } from '../../composables/usePlayerTransition';
@@ -25,6 +27,12 @@ const loading = ref(false);
 const errorMessage = ref('');
 let generation = 0;
 async function loadDirectory(reset: boolean) {
+  if (guestPreview && courseId.value === guestCourse.id) {
+    published.value = guestCourse;
+    directory.value = guestLessons;
+    lessonCount.value = guestLessons.length;
+    return;
+  }
   if (!reset && loading.value) return;
   const request = ++generation;
   const path = '/courses/' + encodeURIComponent(courseId.value);
@@ -59,7 +67,7 @@ async function loadDirectory(reset: boolean) {
 }
 onShow(() => { if (!config.useMock) void loadDirectory(true); });
 function openLesson(lesson: Lesson) {
-  navigate('/pages/player/index?courseId=' + encodeURIComponent(courseId.value) + '&lessonId=' + encodeURIComponent(lesson.id));
+  navigate(lessonRoute(lesson));
 }
 
 const { liked, followed, notice, action } = useScreenPreview(4);

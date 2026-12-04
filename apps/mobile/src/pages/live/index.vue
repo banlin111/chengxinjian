@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import PlayerScene from '../../components/PlayerScene.vue';
-import { usePlayerTransition } from '../../composables/usePlayerTransition';
+
+import { usePreviewNavigation } from '../../composables/usePreviewNavigation';
 import { computed } from 'vue';
 import { replayPreview } from '../../services/replay-preview';
 
@@ -10,20 +10,16 @@ import ScreenFrame from '../../components/ScreenFrame.vue';
 import AppIcon from '../../components/AppIcon.vue';
 import { useScreenPreview } from '../../composables/useScreenPreview';
 const { busy: previewBusy, notice, action, go } = useScreenPreview(11);
-const { state: playerTransition, busy: playerBusy, open: openPlayer, close: closePlayer } = usePlayerTransition(false);
+const { navigate, navigating: playerBusy } = usePreviewNavigation();
 const busy = computed(() => previewBusy.value || playerBusy.value);
 function playReplay() {
-  if (!busy.value) openPlayer(replayPreview, { from: 'replay', label: '回放演示', selector: '#replay-cover', fallbackSelector: '#replay-player-origin' });
+  if (!busy.value) navigate('/pages/video-player/index?title='+encodeURIComponent(replayPreview.title));
 }
 const { booked } = usePreviewPreferences();
 </script>
 
 <template>
-  <!-- #ifdef MP-WEIXIN -->
-  <page-meta :page-style="playerTransition.nativeOpen ? 'overflow:hidden' : ''" />
-  <page-container v-if="playerTransition.nativeOpen" :show="playerTransition.nativeOpen" :duration="0" :overlay="false" :z-index="1000"
-    custom-style="height:0;background:transparent;" @beforeleave="closePlayer" />
-  <!-- #endif -->
+
 
 <ScreenFrame :screen="11" gradient>
 
@@ -79,5 +75,4 @@ const { booked } = usePreviewPreferences();
 </view>
 
 </ScreenFrame>
-  <PlayerScene v-if="playerTransition.nativeOpen || playerTransition.expansion" :transition-state="playerTransition" @close="closePlayer" />
 </template>
