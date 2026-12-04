@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { openTimerPlayer, toggleTimer } = require('./staging_timer_player.cjs');
 const automator = require('miniprogram-automator');
 const delay = ms => new Promise(r=>setTimeout(r,ms));
 async function until(test,label) {
@@ -10,7 +11,7 @@ async function until(test,label) {
   while (Date.now()<deadline) {const value=await test();if(value)return value;await delay(200);}
   throw Error('Timed out: '+label);
 }
-const allowed = /^\/api\/v1\/(?:home|categories|me|agreements\/(?:privacy|user)|auth\/(?:wechat\/login|refresh)|me\/practice\/(?:sessions|stats)|practice\/sessions(?:\/[a-f0-9-]{36}(?:\/events)?)?|meditations(?:\/[a-f0-9-]{36})?|playbacks(?:\/[a-f0-9-]{36}\/(?:events|renew))?)$/;
+const allowed = /^\/api\/v1\/(?:bootstrap|home|categories|me|agreements\/(?:privacy|user)|auth\/(?:wechat\/login|refresh)|me\/practice\/(?:sessions|stats)|practice\/sessions(?:\/[a-f0-9-]{36}(?:\/events)?)?|meditations(?:\/[a-f0-9-]{36})?|playbacks(?:\/[a-f0-9-]{36}\/(?:events|renew))?)$/;
 function relay(proofs) {
   return http.createServer(async (req,res)=>{
     const path = new URL(req.url,'http://localhost').pathname;
@@ -50,27 +51,24 @@ async function main() {
  let mini;
  try {
    mini=await automator.connect({wsEndpoint:'ws://127.0.0.1:9432'});
-   async function page(path,selector) {
-     const p=await mini.reLaunch('/'+path);assert.equal(p.path,path);
-     return until(()=>p.$(selector),selector);
-   }
-   let c=await page('pages/timer/index','.live-timer');
+   const { timer, scene } = await openTimerPlayer(mini, until);
+   let c = timer;
    async function tap(s) {
      const button=await until(async()=>{const el=await c.$(s);return el && String(await el.attribute('disabled').catch(()=>false))!=='true'?el:null;},s);
      await (await button.$('button') || button).tap();
    }
    const content=async s=>(await c.$(s))?.text() || '';
-   await until(async()=>await c.$('.consent') || await c.$('.start') || await c.$('.resume'),'consent');
+   await until(async()=>await c.$('.consent') || await c.$('.history-toggle'),'consent');
    if(await c.$('.consent')) {
      const docs=await c.$$('.document .heading');assert.equal(docs.length,2);
      for(const d of docs)assert.match(await d.text(),/仅供测试/);
      await tap('.consent');
    }
-   if(await c.$('.resume')) {assert.ok(process.argv.includes('--close-previous-probe'),'Dedicated project has unfinished practice');await tap('.abandon');await until(()=>c.$('.start'),'previous probe closed');}
-   await tap('.start');await until(()=>c.$('.pause'),'timer started');await delay(1500);
-   await tap('.pause');await until(()=>c.$('.retry'),'lost pause');proofs.pause.release=true;await tap('.retry');
-   assert.equal(await until(async()=>await content('.status')==='已暂停'?'paused':null,'recovered pause'),'paused');
-   await tap('.abandon');await until(async()=>await content('.status')==='已放弃','abandoned');
+   if(await c.$('.finish')) {assert.ok(process.argv.includes('--close-previous-probe'),'Dedicated project has unfinished practice');await tap('.abandon');await until(async()=>!(await c.$('.finish')),'previous probe closed');}
+   await toggleTimer(scene, '开始计时', until);await until(()=>c.$('.finish'),'timer started');await delay(1500);
+   await toggleTimer(scene, '暂停练习', until);await until(()=>c.$('.retry'),'lost pause');proofs.pause.release=true;await tap('.retry');
+   assert.equal(await until(async()=>(await (await scene.$('.player-subtitle')).text()).endsWith('已暂停')?'paused':null,'recovered pause'),'paused');
+   await tap('.abandon');await until(async()=>(await (await scene.$('.player-subtitle')).text()).endsWith('已放弃'),'abandoned');
    c=await mini.reLaunch('/pages/meditation/index');await tap('.meditation-track');
    c=await until(async()=>{const p=await mini.currentPage();return p.path==='pages/meditation-detail/index'?p:null;},'guide detail');
    await until(async () => (await content('.detail-description')).includes('Clarté Mentale'), 'published guide loaded');
@@ -79,13 +77,13 @@ async function main() {
      for(const e of await p.$$('[u-i]')) if(await e.$('.practice-controls'))return e;},'practice player');
    await until(async()=>Number((await content('.voice')).match(/播放中 · (\d+) 秒/)?.[1])>=2,'native audio');
    await tap('.finish');
-   await until(() => c.$('[role="alert"]'), 'lost finish');
-   proofs.finish.release = true;
    const retry = await until(async () => {
      for (const button of await c.$$('button')) {
        if (await button.text() === '重新同步') return button;
      }
    }, 'retry audio event');
+   assert.ok(proofs.finish, 'Upstream committed finish before retry');
+   proofs.finish.release = true;
    await retry.tap();
    const receipt=await until(async()=>{const v=await content('.receipt');return v.includes('已完成')?v:null;},'recovered finish');
    assert.equal(proofs.pause?.replays,1);assert.equal(proofs.finish?.replays,1);
