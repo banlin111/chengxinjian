@@ -4,7 +4,7 @@ const automator = require('miniprogram-automator');
 
 async function exercise() {
   const base = 'http://127.0.0.1:18081/api/v1';
-  const first = wx.getStorageSync('cxj:user-session:' + base);
+  const first = wx.getStorageSync('cxj.user.session:' + base);
   const key = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
     const n = Math.floor(Math.random() * 16);
     return (c === 'x' ? n : (n & 3) | 8).toString(16);

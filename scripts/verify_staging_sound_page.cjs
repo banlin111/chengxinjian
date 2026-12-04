@@ -11,7 +11,7 @@ async function run(mini) {
   async function current(path) {
     page = await until(async()=>{const p=await mini.currentPage();return p.path===path ? p:null;},path);
     component = await until(async () => {
-      if (path !== 'pages/player/index') return page.$('.live-audio');
+      if (path !== 'pages/player/index') return page;
       // uni-app registers the native component under a generated id on this route.
       for (const candidate of await page.$$('[u-i]')) {
         if (await candidate.$('.practice-controls')) return candidate;
@@ -23,8 +23,16 @@ async function run(mini) {
   const elements = s=>component.$$(s);
   const text = async s=>(await component.$(s))?.text() || '';
   async function tap(selector,index=0) {
-    const el=await until(async()=>{const e=(await elements(selector))[index];return e && String(await e.attribute('disabled').catch(()=>false))!=='true' ? e:null;},selector);
-    await el.tap();
+    const control = await until(async () => {
+      const host = (await elements(selector))[index];
+      if (!host) return null;
+      const button = await host.$('button') || host;
+      for (const attr of ['disabled', 'aria-disabled']) {
+        if (String(await button.attribute(attr).catch(() => false)) === 'true') return null;
+      }
+      return button;
+    }, selector);
+    await control.tap();
   }
   async function awaitText(selector,fragment) {
     return until(async()=>{
@@ -34,14 +42,28 @@ async function run(mini) {
     },fragment);
   }
   async function loginIfNeeded() {
-    await until(async()=>await component.$('.consent') || await component.$('.start'),'auth state');
-    if (!await component.$('.consent')) return false;
-    const docs=await elements('.detail');
-    assert.ok((await Promise.all(docs.map(el=>el.text()))).filter(t=>t.includes('仅供测试')).length===2);
-    await tap('.consent'); await until(()=>component.$('.start'),'authenticated controls');return true;
+    const signed = await mini.evaluate(() => !!wx.getStorageSync('cxj.user.session:http://127.0.0.1:18081/api/v1')?.accessToken);
+    if (signed) return false;
+    await enter('pages/login/index');
+    const login = await until(async()=>{
+      for (const c of await page.$$('[u-i]')) if (await c.$('.submit-login')) return c;
+      return null;
+    }, 'WeChat login form');
+    const consent = await until(() => login.$('checkbox-group'), 'test agreements loaded');
+    const versions = await Promise.all((await login.$$('.version')).map(el => el.text()));
+    assert.equal(versions.length, 2);
+    assert.ok(versions.every(version => version.startsWith('staging-test-')));
+    await consent.trigger('change', {value: ['agree']});
+    const submit = await until(async () => {
+      const el = await login.$('.submit-login');
+      return String(await el.attribute('disabled')) === 'false' ? el : null;
+    }, 'login enabled');
+    await submit.tap();
+    await current('pages/profile/index');
+    return true;
   }
   async function openPlayer() {
-    await tap('.start');
+    await tap(page.path==='pages/mixer/index'?'.start-sleep':'.detail-start');
     await current('pages/player/index');
     await awaitText('.voice','播放中');
   }
@@ -56,8 +78,7 @@ async function run(mini) {
     assert.ok(button, 'home meditation button');
     await button.tap();
     await current('pages/meditation-detail/index');
-    await awaitText('.detail','Clarté Mentale');
-    await loginIfNeeded();
+    await awaitText('.detail-description','Clarté Mentale');
   }
   async function background() {
   await tap('.background');await openPlayer();
@@ -69,30 +90,34 @@ async function run(mini) {
   await tap('.finish');await awaitText('.receipt','已完成');
   console.log(JSON.stringify({singleBackgroundManager:clock,scope:'IDE page hidden, no physical lock screen'}));
   }
+  await loginIfNeeded();
   if (process.argv.includes('--background-only')) {
     await guideFromHome();
     await until(()=>component.$('.background'),'single track mode');await background();return;
   }
   await enter('pages/mixer/index');
   await loginIfNeeded();
-  const rows = await elements('.choose');assert.equal(rows.length,2);
-  await tap('.choose',0);await tap('.choose',1);
+  await until(async()=>(await elements('.add-track')).length===2,'two real noises');
+  await tap('.add-track');
+  await until(async () => (await elements('slider')).length === 1, 'first selected track');
+  await tap('.add-track');
   const sliders=await until(async()=>{const items=await elements('slider');return items.length===2?items:null;},'two selected tracks');
   await sliders[0].trigger('change',{value:35});await sliders[1].trigger('change',{value:70});
   const label='双轨演示 '+Date.now().toString().slice(-7);
-  const input=await component.$('input');await input.input(label);
+  await tap('.recipe');
+  const input=await until(()=>component.$('input'),'recipe name');await input.input(label);
   await tap('.save');
-  await until(async()=>(await Promise.all((await elements('.preset')).map(e=>e.text()))).includes(label),'saved preset');
+  await until(async()=>(await elements('.option-value')).length && !(await component.$('.save')),'preset saved');
   // Revoke only this dedicated test project's login. Credentials stay inside the IDE.
   const loggedOut=await mini.evaluate(()=>new Promise(resolve=>{
-    const base='http://127.0.0.1:18081/api/v1', key='cxj:user-session:'+base, s=wx.getStorageSync(key);
+    const base='http://127.0.0.1:18081/api/v1', key='cxj.user.session:'+base, s=wx.getStorageSync(key);
     wx.request({url:base+'/auth/logout',method:'POST',header:{Authorization:'Bearer '+s.accessToken},data:{refreshToken:s.refreshToken},
       success:r=>{if(r.statusCode===200)wx.removeStorageSync(key);resolve(r.statusCode);}, fail:()=>resolve(0)});
   }));
   assert.equal(loggedOut,200);
-  await enter('pages/mixer/index');assert.ok(await loginIfNeeded());
-  const saved=await until(async()=>{for(const e of await elements('.preset'))if(await e.text()===label)return e;return null;},'server preset after new login');
-  await saved.tap();
+  assert.ok(await loginIfNeeded());await enter('pages/mixer/index');await tap('.recipe');
+  const saved=await until(async()=>{for(const e of await elements('.preset'))if(await (await e.$('button') || e).text()===label)return e;return null;},'server preset after new login');
+  await (await saved.$('button') || saved).tap();
   const volumes=await until(async()=>{
     const s=await elements('slider');if(s.length!==2)return null;
     const v=await Promise.all(s.map(e=>e.property('value')));return v.map(Number);
@@ -128,7 +153,7 @@ async function run(mini) {
   await tap('.finish');await awaitText('.receipt','已完成');
   console.log(JSON.stringify({muted:true,unmuted:true,stoppedOne:true,otherPlaying:true}));
   await guideFromHome();
-  await awaitText('.detail','Clarté Mentale');
+  await awaitText('.detail-description','Clarté Mentale');
   await openPlayer();
   await until(async()=>Number((await text('.voice')).match(/播放中 · (\d+) 秒/)?.[1])>=2,'guided clock');
   await tap('.pause');const paused=await awaitText('.receipt','已暂停');

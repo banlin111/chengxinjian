@@ -10,7 +10,7 @@ async function until(test,label) {
   while (Date.now()<deadline) {const value=await test();if(value)return value;await delay(200);}
   throw Error('Timed out: '+label);
 }
-const allowed = /^\/api\/v1\/(?:home|me|agreements\/(?:privacy|user)|auth\/(?:wechat\/login|refresh)|me\/practice\/(?:sessions|stats)|practice\/sessions(?:\/[a-f0-9-]{36}(?:\/events)?)?|meditations(?:\/[a-f0-9-]{36})?|playbacks(?:\/[a-f0-9-]{36}\/(?:events|renew))?)$/;
+const allowed = /^\/api\/v1\/(?:home|categories|me|agreements\/(?:privacy|user)|auth\/(?:wechat\/login|refresh)|me\/practice\/(?:sessions|stats)|practice\/sessions(?:\/[a-f0-9-]{36}(?:\/events)?)?|meditations(?:\/[a-f0-9-]{36})?|playbacks(?:\/[a-f0-9-]{36}\/(?:events|renew))?)$/;
 function relay(proofs) {
   return http.createServer(async (req,res)=>{
     const path = new URL(req.url,'http://localhost').pathname;
@@ -54,10 +54,10 @@ async function main() {
      const p=await mini.reLaunch('/'+path);assert.equal(p.path,path);
      return until(()=>p.$(selector),selector);
    }
-   let c=await page('pages/practice/index','.live-timer');
+   let c=await page('pages/timer/index','.live-timer');
    async function tap(s) {
      const button=await until(async()=>{const el=await c.$(s);return el && String(await el.attribute('disabled').catch(()=>false))!=='true'?el:null;},s);
-     await button.tap();
+     await (await button.$('button') || button).tap();
    }
    const content=async s=>(await c.$(s))?.text() || '';
    await until(async()=>await c.$('.consent') || await c.$('.start') || await c.$('.resume'),'consent');
@@ -71,11 +71,22 @@ async function main() {
    await tap('.pause');await until(()=>c.$('.retry'),'lost pause');proofs.pause.release=true;await tap('.retry');
    assert.equal(await until(async()=>await content('.status')==='已暂停'?'paused':null,'recovered pause'),'paused');
    await tap('.abandon');await until(async()=>await content('.status')==='已放弃','abandoned');
-   c=await page('pages/meditation/index','.live-audio');await tap('.guide-row');
-   const detail=await until(async()=>{const p=await mini.currentPage();return p.path==='pages/meditation-detail/index'?p:null;},'guide detail');
-   c=await until(()=>detail.$('.live-audio'),'guide component');
-   await tap('.start');await until(async()=>Number((await content('.voice')).match(/播放中 · (\d+) 秒/)?.[1])>=2,'native audio');
-   await tap('.finish');await until(()=>c.$('.sync'),'lost finish');proofs.finish.release=true;await tap('.sync');
+   c=await mini.reLaunch('/pages/meditation/index');await tap('.meditation-track');
+   c=await until(async()=>{const p=await mini.currentPage();return p.path==='pages/meditation-detail/index'?p:null;},'guide detail');
+   await until(async () => (await content('.detail-description')).includes('Clarté Mentale'), 'published guide loaded');
+   await tap('.detail-start');
+   c=await until(async()=>{const p=await mini.currentPage();if(p.path!=='pages/player/index')return null;
+     for(const e of await p.$$('[u-i]')) if(await e.$('.practice-controls'))return e;},'practice player');
+   await until(async()=>Number((await content('.voice')).match(/播放中 · (\d+) 秒/)?.[1])>=2,'native audio');
+   await tap('.finish');
+   await until(() => c.$('[role="alert"]'), 'lost finish');
+   proofs.finish.release = true;
+   const retry = await until(async () => {
+     for (const button of await c.$$('button')) {
+       if (await button.text() === '重新同步') return button;
+     }
+   }, 'retry audio event');
+   await retry.tap();
    const receipt=await until(async()=>{const v=await content('.receipt');return v.includes('已完成')?v:null;},'recovered finish');
    assert.equal(proofs.pause?.replays,1);assert.equal(proofs.finish?.replays,1);
    console.log(JSON.stringify({serverCommittedBeforeDisconnect:true,identicalPauseReplay:1,identicalFinishReplay:1,audioReceipt:receipt}));

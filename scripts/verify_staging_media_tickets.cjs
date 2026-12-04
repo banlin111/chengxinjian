@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const automator = require('miniprogram-automator');
 async function checkTickets() {
   const base = 'http://127.0.0.1:18081/api/v1';
-  const tokens = wx.getStorageSync('cxj:user-session:'+base);
+  const tokens = wx.getStorageSync('cxj.user.session:'+base);
   const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{
     const n=Math.floor(Math.random()*16);
     return (c==='x'?n:8|n&3).toString(16);

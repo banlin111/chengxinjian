@@ -14,8 +14,8 @@ async function until(check, label) {
 }
 async function verify(mini) {
   async function enter() {
-    const page = await mini.reLaunch('/pages/practice/index');
-    assert.equal(page.path, 'pages/practice/index');
+    const page = await mini.reLaunch('/pages/timer/index');
+    assert.equal(page.path, 'pages/timer/index');
     return until(() => page.$('.live-timer'), 'product timer component');
   }
   let component = await enter();
@@ -61,7 +61,7 @@ async function verify(mini) {
   await duration.input(String(plan));
   console.log(JSON.stringify({ rangeMessage, validPlan: plan }));
   const before = await observe();
-  console.log(JSON.stringify({ page:'pages/practice/index', confirmedTestAgreements: loggedIn, before }));
+  console.log(JSON.stringify({ page:'pages/timer/index', confirmedTestAgreements: loggedIn, before }));
   await tap('.start');
   await status('进行中');
   const initial = await text('.countdown');
