@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia';
 import { nextTick, ref } from 'vue';
-import { onReady, onLoad } from '@dcloudio/uni-app';
+import { onReady, onLoad, onShow } from '@dcloudio/uni-app';
 import ScreenFrame from '../../components/ScreenFrame.vue';
 import MotionButton from '../../components/MotionButton.vue';
 import AppIcon from '../../components/AppIcon.vue';
+import { config } from '../../config';
+import { hasSession, signout } from '../../services/user-session';
 import { useScreenPreview } from '../../composables/useScreenPreview';
 import { usePreviewPreferences } from '../../stores/preview-preferences';
 import { useThemeStore, palettes } from '../../stores/theme';
@@ -19,6 +21,21 @@ onLoad(options=>{security=options?.section==='security';});
 onReady(async()=>{if(security){await nextTick();uni.pageScrollTo({selector:'#account-security',duration:0});}});
 function setSwitch(key:string,event:Event) { switches.value[key]=(event as unknown as {detail:{value:boolean}}).detail.value;preferences.save(); }
 function reduceMotion(event:Event) { theme.setReducedMotion((event as unknown as {detail:{value:boolean}}).detail.value); }
+const signed = ref(false);
+const loggingOut = ref(false);
+const logoutError = ref('');
+onShow(() => { signed.value = hasSession(); });
+async function logout() {
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+  logoutError.value = '';
+  try {
+    await signout();
+    signed.value = false;
+    uni.switchTab({ url: '/pages/profile/index' });
+  } catch (e) { logoutError.value = (e as Error).message; }
+  finally { loggingOut.value = false; }
+}
 const speedMenuOpen = ref(false);
 function chooseSpeed() {
   if (busy.value || speedMenuOpen.value) return;
@@ -29,7 +46,7 @@ function chooseSpeed() {
 </script>
 
 <template>
-<ScreenFrame :screen="18" gradient>
+<ScreenFrame :screen="18" gradient :live-account="!config.useMock">
 
 <view class="u-z-20 u-px-5 screen-content relative" style="padding-top:calc(var(--top) + 0px)">
 <view class="u-text-_20px_ u-font-bold">设置</view>
@@ -61,10 +78,12 @@ function chooseSpeed() {
   <view class="theme-options"><MotionButton v-for="item in themeOptions" :key="item.id" class="theme-option" feedback="icon" :aria-label="item.name" :aria-pressed="theme.current === item.id ? 'true' : 'false'" :class="{'theme-selected':theme.current===item.id}" @click="theme.setTheme(item.id)">{{ item.name }}</MotionButton></view>
   <view class="settings-switch-row"><text>减少动态效果</text><switch aria-label="减少动态效果" :checked="theme.reducedMotion" @change="reduceMotion" color="#3FB3A3" /></view>
   <text id="account-security" class="settings-section-title">账号与安全</text>
-  <MotionButton class="security-row" feedback="icon" :busy="busy" @click="notice('账号与安全','手机号、密码、隐私与注销入口等待账号服务联调，当前不读取或修改账号信息。')">账号资料与隐私 <AppIcon asset="fas-chevron-right-a8c5bd" /></MotionButton>
+  <MotionButton v-if="config.useMock" class="security-row" feedback="icon" :busy="busy" @click="notice('账号与安全','手机号、密码、隐私与注销入口等待账号服务联调，当前不读取或修改账号信息。')">账号资料与隐私 <AppIcon asset="fas-chevron-right-a8c5bd" /></MotionButton>
 </view>
-<MotionButton @click='action("退出登录")' aria-label="退出登录" class="legacy-action action-label u-mt-6 u-w-full u-py-3_5 u-rounded-full u-border u-border-__FF4D6A__50 u-text-__FF4D6A_ u-text-_13px_ u-font-semibold ui-action" data-action="退出登录" role="button" feedback="icon" :busy="busy">退出登录</MotionButton>
-<view class="u-text-center u-text-_10px_ u-text-sage_50 u-mt-4">退出不会执行删除学习记录或注销账户</view>
+<text v-if="logoutError">{{ logoutError }}</text>
+<text v-if="!signed">当前未登录</text>
+<MotionButton v-if="signed" @click="logout" aria-label="退出登录" class="legacy-action action-label u-mt-6 u-w-full u-py-3_5 u-rounded-full u-border u-border-__FF4D6A__50 u-text-__FF4D6A_ u-text-_13px_ u-font-semibold ui-action" data-action="退出登录" role="button" feedback="icon" :busy="busy || loggingOut">{{ loggingOut ? '正在退出…' : '退出登录' }}</MotionButton>
+<view v-if="signed" class="u-text-center u-text-_10px_ u-text-sage_50 u-mt-4">退出不会执行删除学习记录或注销账户</view>
 <view v-if="previewDiagnosticsEnabled" class="u-mt-4 u-text-center u-text-_10px_ u-text-sage">
   <text>预览版本 {{ PREVIEW_BUILD }}</text>
   <MotionButton class="security-row" feedback="icon" aria-label="复制本机诊断" @click="copyPreviewDiagnostics">复制本机诊断</MotionButton>

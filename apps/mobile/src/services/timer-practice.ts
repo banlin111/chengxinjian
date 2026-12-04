@@ -1,7 +1,8 @@
 import type { Page, Practice, PracticeEvent, PracticeStart, PracticeStats, User } from '../../../../contracts/models';
 import { config } from '../config';
 import { operationId } from './course-session';
-import { ApiError, get, request } from './http';
+import { ApiError } from './http';
+import { catalogGet as get, practiceWrite as request } from './user-session';
 
 type Write = { key: string; path: string; data: PracticeStart | PracticeEvent };
 type Journal = { id?: string; pending?: Write };

@@ -6,12 +6,26 @@ import MotionButton from '../../components/MotionButton.vue';
 import { meditationMoods, meditationPreviews } from '../../services/meditation-preview';
 import { usePreviewNavigation } from '../../composables/usePreviewNavigation';
 
+import { config } from '../../config';
+import { guideCard, meditationCategories, meditationPage } from '../../services/meditation-catalog';
+import { useCatalogPage } from '../../composables/useCatalogPage';
+const groupName = ref('');
 const category = ref('all');
 const { navigating, navigate } = usePreviewNavigation();
-onLoad(options => { category.value = typeof options?.category === 'string' ? options.category : 'all'; });
+const live = useCatalogPage(async page => {
+  const data = await meditationPage(page, category.value);
+  return { ...data, items: data.items.map(guideCard) };
+});
+onLoad(async options => {
+  category.value = typeof options?.category === 'string' ? options.category : 'all';
+  if (!config.useMock) {
+    void live.load(true);
+    if (category.value !== 'all') groupName.value = (await meditationCategories().catch(()=>[])).find(c=>c.id===category.value)?.name || '分类冥想';
+  }
+});
 const mood = computed(() => meditationMoods.find(item => item.id === category.value));
-const title = computed(() => category.value === 'all' ? '全部冥想' : mood.value?.label || '分类不存在');
-const tracks = computed(() => category.value === 'all' ? Object.values(meditationPreviews)
+const title = computed(() => category.value === 'all' ? '全部冥想' : (config.useMock ? mood.value?.label || '分类不存在' : groupName.value));
+const tracks = computed(() => !config.useMock ? live.items.value : category.value === 'all' ? Object.values(meditationPreviews)
   : mood.value && meditationPreviews[category.value] ? [meditationPreviews[category.value]] : []);
 </script>
 <template>
@@ -20,19 +34,21 @@ const tracks = computed(() => category.value === 'all' ? Object.values(meditatio
       <text class="category-eyebrow">MEDITATION</text>
       <text class="category-title">{{ title }}</text>
       <text class="category-description">{{ tracks.length ? '选择一段引导，留一点时间给自己。' : '暂时找不到这个分类，请返回重新选择。' }}</text>
-      <text v-if="tracks.length" class="category-note">示例内容 · 每类暂展示一条</text>
+      <text v-if="config.useMock && tracks.length" class="category-note">示例内容 · 每类暂展示一条</text>
       <view class="category-list">
         <MotionButton v-for="item in tracks" :key="item.id" class="category-track" feedback="card"
           :aria-label="item.title" :disabled="navigating" @click="navigate(`/pages/meditation-detail/index?id=${encodeURIComponent(item.id)}`)">
           <image class="category-cover" :src="item.coverUrl" mode="aspectFill" />
           <view class="category-copy">
             <text class="category-track-title">{{ item.title }}</text>
-            <text class="category-meta">{{ Math.round(item.totalSeconds / 60) }} 分钟 · 导师 {{ item.teacher }}</text>
+            <text class="category-meta">{{ config.useMock ? Math.round(item.totalSeconds / 60) + ' 分钟 · 导师 ' + item.teacher : item.totalSeconds + ' 秒' }}</text>
             <text class="category-access" :class="{ 'access-vip': item.vip }">{{ item.vip ? 'VIP' : '免费' }}</text>
           </view>
           <image class="category-chevron" src="/static/ui/chevron.svg" />
         </MotionButton>
       </view>
+      <MotionButton v-if="live.errorMessage.value" @click="live.load(live.page.value === 0)">重试</MotionButton>
+      <MotionButton v-else-if="!config.useMock && tracks.length < live.total.value" @click="live.load(false)">加载更多</MotionButton>
     </view>
   </ScreenFrame>
 </template>

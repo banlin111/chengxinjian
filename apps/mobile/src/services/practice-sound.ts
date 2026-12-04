@@ -1,6 +1,7 @@
 import type { Playback, PlaybackEvent, Practice, PracticeEvent, MixTrack } from '../../../../contracts/models';
 import { operationId, platform, playbackPost } from './course-session';
-import { ApiError, request } from './http';
+import { ApiError } from './http';
+import { practiceWrite as request } from './user-session';
 import { guidedBackground } from './guided-background';
 import { demoMediaUrl } from './media-origin';
 

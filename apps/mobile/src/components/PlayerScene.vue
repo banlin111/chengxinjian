@@ -91,27 +91,26 @@ function back() { previewPlaying.value = false; if (props.transitionState?.nativ
       </view>
       <text class="player-title">{{ selectedCourse?.title || '星空身体扫描' }}</text>
       <text class="player-subtitle">{{ fromSelection ? selectionLabel : '林涧 · 系列《深度放松》 · 第 5 集' }}</text>
-      <slot v-if="embeddedPractice" />
-      <template v-else>
+
       <view class="player-progress">
-        <slider class="player-slider" aria-label="播放进度" :disabled="!duration || blocked" :block-size="14" :value="sliderValue" @changing="seek($event, false)" @change="seek($event, true)" active-color="#3FB3A3" background-color="rgba(255,255,255,.2)" block-color="#ffffff" />
+        <slider class="player-slider" aria-label="播放进度" :disabled="embeddedPractice || !duration || blocked" :block-size="14" :value="sliderValue" @changing="seek($event, false)" @change="seek($event, true)" active-color="#3FB3A3" background-color="rgba(255,255,255,.2)" block-color="#ffffff" />
         <view class="player-times"><text>{{ duration ? timeLabel(elapsed) : '--:--' }}</text><text>{{ duration ? `-${timeLabel(duration - elapsed)}` : '时长待配置' }}</text></view>
       </view>
       <view class="player-controls">
-        <MotionButton class="player-control shuffle-control" :class="{ 'control-active': shuffled }" feedback="icon" aria-label="随机播放" :aria-pressed="shuffled ? 'true' : 'false'" data-action="shuffle" :busy="blocked" @click="transport ? stepPreview() : shuffled = !shuffled"><AppIcon asset="fas-shuffle-f2eee4" /><view class="mode-dot" :class="{ 'mode-enabled': shuffled }" /></MotionButton>
-        <MotionButton class="player-control step-control" feedback="icon" aria-label="上一首" data-action="backward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-backward-step-ffffff" /></MotionButton>
+        <MotionButton class="player-control shuffle-control" :disabled="embeddedPractice" :class="{ 'control-active': shuffled }" feedback="icon" aria-label="随机播放" :aria-pressed="shuffled ? 'true' : 'false'" data-action="shuffle" :busy="blocked" @click="transport ? stepPreview() : shuffled = !shuffled"><AppIcon asset="fas-shuffle-f2eee4" /><view class="mode-dot" :class="{ 'mode-enabled': shuffled }" /></MotionButton>
+        <MotionButton class="player-control step-control" :disabled="embeddedPractice" feedback="icon" aria-label="上一首" data-action="backward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-backward-step-ffffff" /></MotionButton>
         <MotionButton class="player-toggle" feedback="icon" :aria-label="transport ? (playing ? '暂停音频' : '播放音频') : '播放状态切换'" :aria-pressed="playing ? 'true' : 'false'" data-action="播放状态切换" :busy="blocked" @click="togglePlayback"><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></MotionButton>
-        <MotionButton class="player-control step-control" feedback="icon" aria-label="下一首" data-action="forward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-forward-step-ffffff" /></MotionButton>
-        <MotionButton class="player-control speed-control" feedback="icon" aria-label="切换倍速" data-action="切换倍速" :busy="blocked" @click="selectOption('speed')"><text>{{ speed }}x</text></MotionButton>
+        <MotionButton class="player-control step-control" :disabled="embeddedPractice" feedback="icon" aria-label="下一首" data-action="forward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-forward-step-ffffff" /></MotionButton>
+        <MotionButton class="player-control speed-control" :disabled="embeddedPractice" feedback="icon" aria-label="切换倍速" data-action="切换倍速" :busy="blocked" @click="selectOption('speed')"><text>{{ speed }}x</text></MotionButton>
       </view>
-      <view class="player-tools">
+      <view v-if="!embeddedPractice" class="player-tools">
         <MotionButton class="player-tool" feedback="icon" aria-label="调整定时" data-action="调整定时" :busy="blocked" @click="selectOption('timer')"><AppIcon asset="fas-stopwatch-a8c5bd" /><text>{{ timerLabel }}</text></MotionButton>
         <MotionButton class="player-tool" feedback="icon" :aria-label="transport ? '混音预览' : mix.rainLabel" data-action="打开助眠混音" :busy="blocked" @click="navigate('/pages/mixer/index')"><AppIcon asset="fas-music-a8c5bd" /><text>{{ transport ? '混音预览' : mix.rainLabel }}</text></MotionButton>
         <MotionButton class="player-tool" feedback="icon" aria-label="后台播放" data-action="后台播放" :busy="blocked" @click="notice('后台播放', '后台音频能力尚未接入，当前仅展示入口。')"><AppIcon asset="fas-mobile-screen-a8c5bd" /><text>后台播放</text></MotionButton>
         <MotionButton class="player-tool player-like" feedback="icon" :aria-label="liked ? '取消喜欢' : '喜欢'" :aria-pressed="liked ? 'true' : 'false'" data-action="已喜欢" :busy="blocked" @click="liked = !liked"><AppIcon :asset="liked ? 'fas-heart-3fb3a3' : 'far-heart-a8c5bd'" /><text>{{ liked ? '已喜欢' : '喜欢' }}</text></MotionButton>
       </view>
       <text v-if="!transport" class="player-demo-note">界面演示 · 暂无音频{{ shuffled ? ' · 随机模式' : '' }}</text>
-      </template>
+      <slot v-if="embeddedPractice" />
     </view>
   </ScreenFrame>
       </view>

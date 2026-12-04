@@ -2,7 +2,8 @@
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Agreement, Playback, PlaybackAck, PlaybackEvent } from '../../../../contracts/models';
 import { demoMediaUrl } from '../services/media-origin';
-import { ApiError, session } from '../services/http';
+import { ApiError } from '../services/http';
+import { hasSession as session } from '../services/user-session';
 import { loadAgreements, loginWithConsent, operationId, platform, playbackPost, requireWechat } from '../services/course-session';
 import { guestLesson, guestMedia, guestCourse, guestProgress, saveGuestProgress } from '../services/guest-course';
 import LessonAudio from './LessonAudio.vue';

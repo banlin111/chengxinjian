@@ -1,19 +1,39 @@
 <script setup lang="ts">
 import { demoMediaUrl } from '../../services/media-origin';
-import { ref } from 'vue';
-import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
+import GuestCourseEntry from '../../components/GuestCourseEntry.vue';
+import { guestPreview } from '../../services/guest-course';
+import { computed, ref } from 'vue';
+import { onHide, onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import type { Course, Home } from '../../../../../contracts/models';
 import PageShell from '../../components/PageShell.vue';
 import MotionButton from '../../components/MotionButton.vue';
 import PlayerScene from '../../components/PlayerScene.vue';
 import { config } from '../../config';
-import { courseAccessLabel, durationLabel } from '../../services/course-catalog';
 import { getHome } from '../../services/home';
+import { clockTime, lessonPlayerRoute, waitForProgress } from '../../services/lesson-session';
+import { courseAccessLabels, courseDetailRoute, formatLearners } from '../../services/course-catalog';
 import { useCardExpansion } from '../../composables/useCardExpansion';
 import { usePlayerPreviewStore } from '../../stores/player-preview';
 const { expansion, expanded, frameStyle, coverStyle, backgroundStyle, start: expandCard, reset: resetExpansion } = useCardExpansion();
 const playerPreview = usePlayerPreviewStore();
 const home = ref<Home | null>(null);
+const unfinished = computed(() => home.value?.continueLearning?.lessonId && !home.value.continueLearning.completed ? home.value.continueLearning : null);
+function continueLesson() {
+  const item = unfinished.value;
+  if (!item?.lessonId || navigating.value) return;
+  navigating.value = true;
+  uni.navigateTo({ url: lessonPlayerRoute(item.lessonId, item.title), fail: () => {
+    navigating.value = false;
+    uni.showToast({ title: '暂时无法打开，请重试', icon: 'none' });
+  } });
+}
+const featuredId = ref('');
+const featuredIndex = computed(() => Math.max(0, home.value?.recommendedCourses.findIndex(course => course.id === featuredId.value) ?? 0));
+const featured = computed(() => home.value?.recommendedCourses[featuredIndex.value]);
+function nextFeatured() {
+  const courses = home.value?.recommendedCourses;
+  if (courses?.length) featuredId.value = courses[(featuredIndex.value + 1) % courses.length].id;
+}
 const state = ref<'loading' | 'ready' | 'error'>('loading');
 const message = ref('');
 const navigating = ref(false);
@@ -30,30 +50,44 @@ function closeNativePlayer() {
 const scrollLeft = ref(0);
 let savedScrollLeft = 0;
 let loadVersion = 0;
+function durationLabel(seconds: number) {
+  if (seconds <= 0) return '';
+  return seconds < 60 ? `${seconds}秒` : `${Math.round(seconds / 60)}分钟`;
+}
 function rememberScroll(event: { detail: { scrollLeft: number } }) { savedScrollLeft = event.detail.scrollLeft; }
-function navigate(destination: 'player' | 'course-detail' | 'meditation-detail' | 'courses' | 'practice', id?: string) {
-  const key = destination === 'meditation-detail' ? 'id' : 'courseId';
+function navigate(destination: 'player' | 'courses' | 'practice', courseId?: string) {
   const options = {
-    url: `/pages/${destination}/index${id ? `?${key}=${encodeURIComponent(id)}&from=home` : ''}`,
+    url: `/pages/${destination}/index${courseId ? `?courseId=${encodeURIComponent(courseId)}&from=home` : ''}`,
     fail: () => {
       resetExpansion();
       navigating.value = false;
       uni.showToast({ title: '暂时无法打开，请重试', icon: 'none' });
     },
   };
-  if (destination === 'player' || destination === 'course-detail' || destination === 'meditation-detail') uni.navigateTo(options);
+  if (destination === 'player') uni.navigateTo(options);
   else uni.switchTab(options);
 }
-function open(destination: 'courses' | 'practice' | 'meditation-detail', id?: string) {
+function open(destination: 'courses' | 'practice') {
   if (navigating.value) return;
   navigating.value = true;
-  navigate(destination, id);
+  navigate(destination);
+}
+function openGuide(id: string) {
+  if (navigating.value) return;
+  navigating.value = true;
+  uni.navigateTo({ url: '/pages/meditation-detail/index?id=' + encodeURIComponent(id), fail: () => { navigating.value = false; } });
 }
 function openCourse(course: Course, selector: string) {
   if (navigating.value) return;
   navigating.value = true;
   if (!config.useMock) {
-    navigate('course-detail', course.id);
+    uni.navigateTo({
+      url: courseDetailRoute(course.id),
+      fail: () => {
+        navigating.value = false;
+        uni.showToast({ title: '暂时无法打开，请重试', icon: 'none' });
+      },
+    });
     return;
   }
   playerPreview.select(course);
@@ -72,15 +106,21 @@ function openCourse(course: Course, selector: string) {
   expandCard(selector, course.coverUrl, () => navigate('player', course.id));
   // #endif
 }
+let refreshOnReturn = false;
 onShow(() => {
   if (nativePlayerOpen.value) { uni.hideTabBar({ animation: false }); return; }
   resetExpansion(); navigating.value = false; scrollLeft.value = savedScrollLeft;
+  if (refreshOnReturn) { refreshOnReturn = false; void reload(); }
 });
-onHide(() => { if (!nativePlayerOpen.value) navigating.value = false; });
+onHide(() => {
+  if (!nativePlayerOpen.value) navigating.value = false;
+  refreshOnReturn = !config.useMock;
+});
 async function reload() {
   const version = ++loadVersion;
-  state.value = 'loading';
+  if (!home.value || state.value === 'error') state.value = 'loading';
   try {
+    await waitForProgress();
     const data = await getHome();
     if (version !== loadVersion) return;
     home.value = data; state.value = 'ready';
@@ -89,8 +129,8 @@ async function reload() {
     state.value = 'error'; message.value = error instanceof Error ? error.message : '暂时无法加载';
   }
 }
-function audience(count: number) { return count >= 10000 ? `${(count / 10000).toFixed(1)}万` : `${count}`; }
 onLoad(reload);
+onPullDownRefresh(async () => { try { await reload(); } finally { uni.stopPullDownRefresh(); } });
 </script>
 <template>
   <!-- #ifdef MP-WEIXIN -->
@@ -119,6 +159,7 @@ onLoad(reload);
     <view class="home-header">
       <text class="greeting">{{ home?.greeting || '你好，涧友' }}</text>
       <text class="greeting-sub">{{ config.useMock ? '今晚适合一段 21 分钟的慈心练习' : '留一点时间，安放此刻的自己' }}</text>
+      <GuestCourseEntry v-if="guestPreview" />
     </view>
 
     <view v-if="state === 'loading'" class="section loading-content" aria-label="正在加载" aria-busy="true">
@@ -136,50 +177,70 @@ onLoad(reload);
       <MotionButton class="primary-button" @click="reload">重新加载</MotionButton>
     </view>
     <view v-else-if="home" class="home-content">
-      <view v-if="home.recommendedCourses.length" class="section hero-section">
-        <text class="eyebrow">本周上新 · NEW</text>
-        <MotionButton class="hero-button" feedback="card" :disabled="navigating"
-          :aria-label="home.recommendedCourses[0].title"
-          @click="openCourse(home.recommendedCourses[0], '#home-hero-cover')">
-          <view id="home-hero-cover" class="hero-image-wrap">
-            <image class="hero-image" :src="demoMediaUrl(home.recommendedCourses[0].coverUrl)" mode="aspectFill" />
-            <view v-if="home.recommendedCourses[0].accessPolicy !== 'free'" class="vip">
-              <image v-if="config.useMock" class="crown-icon" src="/static/ui/crown.svg" /><text>{{ config.useMock ? 'VIP' : courseAccessLabel(home.recommendedCourses[0]) }}</text>
-            </view>
-            <view class="hero-meta">
-              <text>{{ config.useMock ? Math.round(home.recommendedCourses[0].totalSeconds / 60) + '分钟' : durationLabel(home.recommendedCourses[0].totalSeconds) }} ·</text>
-              <image class="person-icon" src="/static/ui/person.svg" />
-              <text>{{ audience(home.recommendedCourses[0].learnerCount) }}</text>
-            </view>
-          </view>
-          <text class="hero-title">{{ home.recommendedCourses[0].title }}</text>
-          <text class="hero-description">{{ home.recommendedCourses[0].summary }}</text>
+      <view v-if="unfinished" class="section">
+        <MotionButton class="resume-course" :disabled="navigating" @click="continueLesson">
+          <text class="resume-label">继续学习</text>
+          <text class="resume-title">{{ unfinished.title }}</text>
+          <text class="resume-time">上次 {{ clockTime(unfinished.positionSeconds) }}</text>
+          <image src="/static/ui/chevron.svg" />
         </MotionButton>
       </view>
+      <view class="section hero-section">
+        <view class="feature-heading">
+          <text class="eyebrow">本周推荐</text>
+          <MotionButton v-if="home.recommendedCourses.length > 1" class="feature-next" feedback="link"
+            aria-label="切换下一门推荐课程" :disabled="navigating" @click="nextFeatured">
+            <text>{{ featuredIndex + 1 }} / {{ home.recommendedCourses.length }}</text>
+            <image src="/static/ui/chevron.svg" />
+          </MotionButton>
+        </view>
+        <MotionButton v-if="featured" class="hero-button" feedback="card" :disabled="navigating"
+          :aria-label="featured.title"
+          @click="openCourse(featured, '#home-hero-cover')">
+          <view id="home-hero-cover" class="hero-image-wrap">
+            <image class="hero-image" :src="demoMediaUrl(featured.coverUrl)" mode="aspectFill" />
+            <view class="vip">
+              <text>{{ courseAccessLabels[featured.accessPolicy] }}</text>
+            </view>
+            <view class="hero-meta">
+              <text v-if="featured.totalSeconds > 0">{{ durationLabel(featured.totalSeconds) }} ·</text>
+              <image class="person-icon" src="/static/ui/person.svg" />
+              <text>{{ formatLearners(featured.learnerCount) }}</text>
+            </view>
+          </view>
+          <text class="hero-title">{{ featured.title }}</text>
+          <text class="hero-description">{{ featured.summary }}</text>
+        </MotionButton>
+        <view v-else class="feature-empty">
+          <text class="empty-course-title">新内容正在准备中</text>
+          <text class="empty-course-note">本周推荐课程将在这里更新</text>
+        </view>
+      </view>
 
-      <view v-if="home.newCourses.length" class="weekly-section">
+      <view class="weekly-section">
         <view class="section weekly-heading">
           <text class="section-title">每周上新</text>
           <MotionButton class="more-link" feedback="link" :disabled="navigating" @click="open('courses')">
             <text>查看更多</text><image src="/static/ui/chevron.svg" />
           </MotionButton>
         </view>
-        <scroll-view class="weekly-scroll" scroll-x :show-scrollbar="false" :scroll-left="scrollLeft" @scroll="rememberScroll">
+        <scroll-view v-if="home.newCourses.length" class="weekly-scroll" scroll-x :show-scrollbar="false" :scroll-left="scrollLeft" @scroll="rememberScroll">
           <view class="weekly-row">
             <MotionButton v-for="(course, index) in home.newCourses" :key="course.id"
               class="mini-card" feedback="card" :disabled="navigating"
               @click="openCourse(course, `#home-weekly-${index}`)">
               <view :id="`home-weekly-${index}`" class="mini-image-wrap">
                 <image class="mini-image" :src="demoMediaUrl(course.coverUrl)" mode="aspectFill" />
-                <view v-if="course.accessPolicy !== 'free'" class="vip small-vip">
-                  <image v-if="config.useMock" class="crown-icon" src="/static/ui/crown.svg" /><text>{{ config.useMock ? 'VIP' : courseAccessLabel(course) }}</text>
+                <view class="vip small-vip">
+                  <text>{{ courseAccessLabels[course.accessPolicy] }}</text>
                 </view>
               </view>
               <text class="mini-title">{{ course.title }}</text>
-              <text class="mini-meta">{{ config.useMock ? Math.round(course.totalSeconds / 60) + '分钟' : durationLabel(course.totalSeconds) }} · {{ course.accessPolicy === 'free' ? '免费' : `${audience(course.learnerCount)}人在练` }}</text>
+              <text class="mini-meta"><text v-if="course.totalSeconds > 0">{{ durationLabel(course.totalSeconds) }} · </text>{{ formatLearners(course.learnerCount) }}人在练</text>
             </MotionButton>
           </view>
         </scroll-view>
+        <view v-else class="weekly-empty"><text>本周暂无更多新课</text></view>
       </view>
 
       <view v-if="home.recommendedMeditations.length" class="weekly-section">
@@ -187,19 +248,13 @@ onLoad(reload);
         <scroll-view class="weekly-scroll" scroll-x :show-scrollbar="false">
           <view class="weekly-row">
             <MotionButton v-for="guide in home.recommendedMeditations" :key="guide.id" class="mini-card meditation-card"
-              feedback="card" :disabled="navigating" :aria-label="guide.title" @click="open('meditation-detail', guide.id)">
+              feedback="card" :disabled="navigating" :aria-label="guide.title" @click="openGuide(guide.id)">
               <view class="mini-image-wrap"><image :src="demoMediaUrl(guide.coverUrl)" mode="aspectFill" /></view>
               <text class="mini-title">{{ guide.title }}</text>
-              <text class="mini-meta">{{ durationLabel(guide.durationSeconds) }} · {{ guide.accessPolicy === 'free' ? '免费' : '会员专享' }}</text>
+              <text class="mini-meta">{{ clockTime(guide.durationSeconds) }} · {{ guide.accessPolicy === 'free' ? '免费' : '会员专享' }}</text>
             </MotionButton>
           </view>
         </scroll-view>
-      </view>
-
-      <view v-if="!home.newCourses.length && !home.recommendedCourses.length && !home.recommendedMeditations.length" class="state-card">
-        <text class="state-title">新内容正在准备中</text>
-        <text class="state-description">稍后再来看看，也可以先到练习页逛逛。</text>
-        <MotionButton class="outline-button" :disabled="navigating" @click="open('practice')">去练习</MotionButton>
       </view>
 
       <view v-if="!home.checkedInToday" class="checkin-card">
@@ -223,13 +278,26 @@ onLoad(reload);
 .home-content { display: flex; flex-direction: column; flex: 1; }
 .hero-section, .weekly-section, .checkin-card { flex-shrink: 0; }
 .eyebrow { display: block; margin-bottom: 8px; font-size: 11px; line-height: 16.5px; letter-spacing: 1.1px; color: var(--muted); }
+.feature-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.feature-heading .eyebrow { margin: 0; }
+.feature-next { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 60px; min-height: 44px; color: var(--muted); font-size: 12px; }
+.feature-next image { width: 10px; height: 10px; }
+.feature-empty { display: flex; flex-direction: column; justify-content: flex-end; min-height: 144px; padding: 20px; border: 1px solid rgba(127,178,166,.22); border-radius: 16px; background: radial-gradient(ellipse at 92% 10%,rgba(75,156,141,.20),transparent 65%),var(--surface); box-sizing: border-box; }
+.empty-course-title { font-size: 16px; font-weight: 600; }
+.empty-course-note, .weekly-empty { color: var(--muted); font-size: 12px; line-height: 20px; }
+.empty-course-note { margin-top: 4px; }
+.resume-course { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px; border-radius: 12px; color: var(--text); background: var(--surface); text-align: left; }
+.resume-label { color: var(--accent); font-size: 12px; }
+.resume-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.resume-time { color: var(--muted); font-size: 12px; }
+.resume-course image { width: 12px; height: 12px; }
+.weekly-empty { margin: 0 20px; padding: 18px 14px; border-left: 2px solid var(--accent); background: rgba(127,178,166,.08); border-radius: 0 10px 10px 0; }
 .hero-button { width: 100%; text-align: left; overflow: visible; }
 .hero-image-wrap { position: relative; height: 0; padding-bottom: 56.7164%; overflow: hidden; border-radius: 16px; background: var(--surface); }
 .hero-image { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hero-image-wrap::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg,transparent 38%,rgba(15,29,31,.1) 65%,rgba(15,29,31,.62)); pointer-events: none; }
 .hero-image-wrap .vip, .hero-meta { z-index: 1; }
 .vip { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 24px; background: linear-gradient(90deg,var(--accent),#6FCABB); color: #fff; font-size: 10px; font-weight: 600; line-height: 15px; }
-.crown-icon { width: 11px; height: 11px; flex-shrink: 0; }
 .hero-meta { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 3px; padding: 4px 10px; border-radius: 24px; color: #fff; background: rgba(0,0,0,.45); font-size: 10px; line-height: 15px; }
 .person-icon { width: 9px; height: 10px; }
 .hero-title { display: block; margin-top: 10px; font-size: 16px; font-weight: 700; line-height: 24px; }
@@ -245,7 +313,6 @@ onLoad(reload);
 .mini-image-wrap { position: relative; width: 100%; height: 0; padding-bottom: 66.6667%; overflow: hidden; border-radius: 12px; background: var(--surface); }
 .mini-image { position: absolute; inset: 0; width: 100%; height: 100%; }
 .small-vip { top: 8px; left: 8px; gap: 2px; padding: 2px 8px; font-size: 9px; line-height: 13.5px; }
-.small-vip .crown-icon { width: 10px; height: 10px; }
 .mini-title { display: block; margin-top: 8px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini-meta { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; line-height: 15px; }
 .checkin-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: auto 20px 0; padding: 14px; border: 1px solid rgba(255,255,255,.13); border-radius: 18px; background: rgba(255,255,255,.035); box-shadow: inset 0 1px 0 rgba(255,255,255,.025); }

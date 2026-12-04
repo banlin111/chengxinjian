@@ -39,8 +39,7 @@ test('course, membership, profile, commerce, and affiliate routes form complete 
   await page.locator('uni-button').filter({ hasText: '立即续费 ¥25' }).click();
   await expect(page.locator('.uni-modal__bd')).toContainText('不会发起支付');
   await page.locator('.uni-modal__btn_primary').click();
-  await page.goto('/#/pages/profile/index');
-  await page.getByText('澄心商城', { exact: true }).click();
+  await page.goto('/#/pages/shop/index');
   await expect(page.locator('[data-screen="7"]')).toBeVisible();
   await page.locator('[data-action="藏式铜颂钵"]').click();
   await expect(page.locator('[data-screen="8"]')).toBeVisible();

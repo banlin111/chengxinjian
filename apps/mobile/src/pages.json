@@ -3,9 +3,12 @@
     {
       "path": "pages/home/index",
       "style": {
-        "navigationBarTitleText": "首页推荐"
+        "navigationBarTitleText": "首页推荐",
+        "enablePullDownRefresh": true,
+        "backgroundTextStyle": "light"
       }
     },
+    { "path": "pages/timer/index", "style": { "navigationBarTitleText": "定时静坐" } },
     {
       "path": "pages/meditation/index",
       "style": {
@@ -14,6 +17,7 @@
     },
     { "path": "pages/meditation-category/index", "style": { "navigationBarTitleText": "冥想分类列表" } },
     { "path": "pages/meditation-detail/index", "style": { "navigationBarTitleText": "冥想详情" } },
+    { "path": "pages/lesson-player/index", "style": { "navigationStyle": "default", "navigationBarTitleText": "课节播放" } },
     {
       "path": "pages/courses/index",
       "style": {
@@ -69,6 +73,7 @@
         "navigationBarTitleText": "共修直播"
       }
     },
+    { "path": "pages/login/index", "style": { "navigationStyle": "default", "navigationBarTitleText": "登录" } },
     {
       "path": "pages/profile/index",
       "style": {

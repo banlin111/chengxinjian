@@ -1,11 +1,5 @@
 <script setup lang="ts">
-import PracticeAudio from '../../components/PracticeAudio.vue';
-import { config } from '../../config';
-import { onShow as showAudioPage, onHide as hideAudioPage } from '@dcloudio/uni-app';
-const visible = ref(true);
-showAudioPage(() => { visible.value=true; });
-hideAudioPage(() => { visible.value=false; });
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import ScreenFrame from '../../components/ScreenFrame.vue';
 import AppIcon from '../../components/AppIcon.vue';
@@ -13,8 +7,27 @@ import MotionButton from '../../components/MotionButton.vue';
 import { meditationMoods, meditationPreviews } from '../../services/meditation-preview';
 import type { MeditationPreview } from '../../services/meditation-preview';
 
+import { config } from '../../config';
+import { guideCard, meditationCategories, meditationPage } from '../../services/meditation-catalog';
+import type { Category } from '../../../../../contracts/models';
 const navigating = ref(false);
-const track = meditationPreviews.sleep;
+const guide = ref<MeditationPreview>();
+const categories = ref<Category[]>([]);
+const error = ref('');
+const moods = computed(() => config.useMock ? meditationMoods : [
+  ...categories.value.map((c,i) => ({...meditationMoods[i % (meditationMoods.length-1)],id:c.id,label:c.name})),
+  meditationMoods[meditationMoods.length-1],
+]);
+const track = computed(() => config.useMock ? meditationPreviews.sleep : guide.value);
+async function load() {
+  if (config.useMock) return;
+  try {
+    const [groups,list] = await Promise.all([meditationCategories(),meditationPage(1)]);
+    categories.value = groups; guide.value = list.items[0] ? guideCard(list.items[0]) : undefined;
+    error.value = '';
+  } catch { error.value = '冥想目录加载失败，请重试'; }
+}
+onShow(load);
 function chooseMood(id: string) { navigate(`/pages/meditation-category/index?category=${encodeURIComponent(id)}`); }
 function navigate(url: string) {
   if (navigating.value) return;
@@ -31,23 +44,22 @@ onShow(() => { navigating.value = false; });
 </script>
 
 <template>
-  <PracticeAudio v-if="!config.useMock" class="live-audio" mode="list" :visible="visible" />
-  <ScreenFrame v-else :screen="2" primary gradient>
+  <ScreenFrame :screen="2" primary gradient>
     <view class="meditation-body">
       <text class="meditation-title">冥想</text>
-      <MotionButton class="sleep-banner" feedback="card" aria-label="助眠专区" :busy="navigating" @click="chooseMood('sleep')">
+      <MotionButton class="sleep-banner" feedback="card" aria-label="助眠专区" :busy="navigating" @click="config.useMock ? chooseMood('sleep') : navigate('/pages/mixer/index')">
         <image class="sleep-image" src="/static/prototype/fd88956af286.jpg" mode="aspectFill" />
         <view class="sleep-shade" />
         <view class="sleep-copy">
           <text class="sleep-title">助眠专区</text>
-          <text class="sleep-description">12 组引导 · 白噪音 · 身体扫描</text>
+          <text class="sleep-description">{{ config.useMock ? '12 组引导 · 白噪音 · 身体扫描' : '白噪音 · 环境音混音' }}</text>
         </view>
       </MotionButton>
 
       <view class="mood-section">
         <text class="meditation-section-title">按心境选</text>
         <view class="mood-grid" role="group" aria-label="冥想分类入口">
-          <MotionButton v-for="mood in meditationMoods" :key="mood.id" class="mood-button" feedback="icon"
+          <MotionButton v-for="mood in moods" :key="mood.id" class="mood-button" feedback="icon"
             :aria-label="mood.label"
             :busy="navigating" @click="chooseMood(mood.id)">
             <view class="mood-icon" :class="{ 'mood-all': mood.id === 'all' }"
@@ -66,14 +78,16 @@ onShow(() => { navigating.value = false; });
             <text>更多</text><image src="/static/ui/chevron.svg" />
           </MotionButton>
         </view>
-        <view class="track-transition">
+        <MotionButton v-if="error" @click="load">{{ error }}</MotionButton>
+        <text v-else-if="!track">暂无已发布冥想</text>
+        <view v-if="track" class="track-transition">
           <MotionButton class="meditation-track" feedback="card" :aria-label="track.title" :busy="navigating" @click="openDetail(track)">
             <image class="track-cover" :src="track.coverUrl" mode="aspectFill" />
             <view class="track-copy">
               <text class="track-title">{{ track.title }}</text>
               <view class="track-meta">
-                <text>{{ Math.round(track.totalSeconds / 60) }}分钟 · 导师 {{ track.teacher }}</text>
-                <view class="track-listeners"><AppIcon asset="fas-headphones-a8c5bd" /><text>{{ track.listeners }}</text></view>
+                <text>{{ config.useMock ? Math.round(track.totalSeconds / 60) + '分钟 · 导师 ' + track.teacher : track.totalSeconds + ' 秒' }}</text>
+                <view v-if="track.listeners" class="track-listeners"><AppIcon asset="fas-headphones-a8c5bd" /><text>{{ track.listeners }}</text></view>
               </view>
             </view>
             <view class="track-access" :class="{ 'track-vip': track.vip }">

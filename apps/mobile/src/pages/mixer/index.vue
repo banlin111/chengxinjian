@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import PracticeAudio from '../../components/PracticeAudio.vue';
-import { config } from '../../config';
-import { onShow as showAudioPage, onHide as hideAudioPage } from '@dcloudio/uni-app';
-const visible = ref(true);
-showAudioPage(() => { visible.value=true; });
-hideAudioPage(() => { visible.value=false; });
-import { ref, watch } from 'vue';
-import { onHide, onLoad } from '@dcloudio/uni-app';
+import { computed, reactive, ref, watch } from 'vue';
+import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import ScreenFrame from '../../components/ScreenFrame.vue';
 import MotionButton from '../../components/MotionButton.vue';
 import AppIcon from '../../components/AppIcon.vue';
 import { useScreenPreview } from '../../composables/useScreenPreview';
 import { useMixerPreviewStore, mixerTracks, mixerTimers } from '../../stores/mixer-preview';
+import { config } from '../../config';
+import { useLiveMixer } from '../../composables/useLiveMixer';
+const live = reactive(useLiveMixer());
+const showTimer = ref(false);
+onShow(() => { if (!config.useMock) void live.load(); });
 const mix = useMixerPreviewStore();
 const { notice } = useScreenPreview(6);
 const playing = ref(false);
@@ -19,8 +18,19 @@ const choosing = ref(false);
 onLoad(() => mix.restoreSaved());
 onHide(() => { playing.value = false; });
 watch(() => mix.audible, value => { if (!value) playing.value = false; });
-function changeVolume(index: number, event: { detail: { value: number } }) { mix.setVolume(index,event.detail.value); }
+const rows = computed(() => config.useMock ? mixerTracks.map((t,i)=>({
+  ...t, enabled:mix.enabled[i], volume:mix.volumes[i],
+})) : live.noises.map(n=>{
+  const selected=live.tracks.find(t=>t.noiseId===n.id);
+  return { id:n.id, name:n.title, icon:'fas-wind-a8c5bd', color:'#7FB2E5', enabled:!!selected, volume: Math.round((selected?.volume || 0)*100) };
+}));
+function toggleTrack(index:number) {
+  if (!config.useMock) { live.toggle(live.noises[index]); return; }
+  if (mix.enabled[index]) mix.remove(index); else mix.add(index);
+}
+function changeVolume(index: number, event: { detail: { value: number } }) { if (config.useMock) mix.setVolume(index,event.detail.value); else live.volume(live.noises[index].id,event.detail.value); }
 function chooseTimer() {
+  if (!config.useMock) { showTimer.value=!showTimer.value; return; }
   if (choosing.value) return;
   choosing.value = true;
   uni.showActionSheet({
@@ -30,6 +40,7 @@ function chooseTimer() {
   });
 }
 function chooseRecipe() {
+  if (!config.useMock) { live.manage=!live.manage; return; }
   if (choosing.value) return;
   choosing.value = true;
   const options = ['应用示例：雨夜篝火','保存当前配方到本机',...(mix.saved ? ['恢复本机配方'] : []),'分享配方（预留）'];
@@ -46,38 +57,46 @@ function chooseRecipe() {
   });
 }
 function toggle() {
+  if (!config.useMock) { void live.start(); return; }
   if (!mix.audible) { uni.showToast({title:'请添加声音并调高音量',icon:'none'}); return; }
   playing.value = !playing.value;
 }
 </script>
 <template>
-  <PracticeAudio v-if="!config.useMock" class="live-audio" mode="mix" :visible="visible" />
-  <ScreenFrame v-else :screen="6">
+  <ScreenFrame :screen="6">
     <image class="mixer-background" src="/static/prototype/6f54511a47d6.jpg" mode="aspectFill" aria-hidden="true" />
     <view class="mixer-shade" />
     <view class="mixer-content screen-content">
       <text class="mixer-title">混合你的夜声</text>
       <text class="mixer-subtitle">叠加自然声音，调出专属入睡氛围</text>
       <view class="mixer-tracks">
-        <view v-for="(track,index) in mixerTracks" :key="track.id" class="mixer-track" :class="{ 'track-enabled': mix.enabled[index] }" :data-track="track.id">
+        <view v-for="(track,index) in rows" :key="track.id" class="mixer-track" :class="{ 'track-enabled': track.enabled }" :data-track="track.id">
           <view class="track-header">
             <view class="track-icon"><AppIcon :asset="track.icon" /></view><text class="track-name">{{ track.name }}</text>
-            <text v-if="mix.enabled[index]" class="track-tag">{{ mix.volumes[index] === 0 ? '已静音' : playing ? '演示中' : '已添加' }}</text>
-            <text v-if="mix.enabled[index]" class="track-value">{{ mix.volumes[index] }}%</text>
-            <MotionButton v-if="mix.enabled[index]" class="remove-track" feedback="icon" :busy="choosing" :aria-label="`移除${track.name}`" @click="mix.remove(index)">×</MotionButton>
-            <MotionButton v-else class="add-track" feedback="icon" :busy="choosing" :aria-label="`添加${track.name}`" @click="mix.add(index)"><text>点击添加</text></MotionButton>
+            <text v-if="track.enabled" class="track-tag">{{ track.volume === 0 ? '已静音' : playing ? '演示中' : '已添加' }}</text>
+            <text v-if="track.enabled" class="track-value">{{ track.volume }}%</text>
+            <MotionButton v-if="track.enabled" class="remove-track" feedback="icon" :busy="choosing || live.busy" :aria-label="`移除${track.name}`" @click="toggleTrack(index)">×</MotionButton>
+            <MotionButton v-else class="add-track" feedback="icon" :busy="choosing || live.busy" :aria-label="`添加${track.name}`" @click="toggleTrack(index)"><text>点击添加</text></MotionButton>
           </view>
-          <view class="track-slider-reveal" :class="{ 'slider-open': mix.enabled[index] }">
-            <slider v-if="mix.enabled[index]" class="track-slider" :aria-label="`${track.name}音量`" :value="mix.volumes[index]" :disabled="choosing" :active-color="track.color" background-color="rgba(255,255,255,.15)" block-color="#ffffff" :block-size="14" @changing="changeVolume(index,$event)" @change="changeVolume(index,$event)" />
+          <view class="track-slider-reveal" :class="{ 'slider-open': track.enabled }">
+            <slider v-if="track.enabled" class="track-slider" :aria-label="`${track.name}音量`" :value="track.volume" :disabled="choosing || live.busy" :active-color="track.color" background-color="rgba(255,255,255,.15)" block-color="#ffffff" :block-size="14" @changing="changeVolume(index,$event)" @change="changeVolume(index,$event)" />
           </view>
         </view>
       </view>
       <view class="mixer-options">
-        <MotionButton class="mixer-option" feedback="icon" :busy="choosing" aria-label="调整助眠定时" @click="chooseTimer"><text class="option-label">自动关闭</text><text class="option-value">{{ mix.timer ? `${mix.timer} 分钟` : '已关闭' }}</text><text class="option-note">点击可调整</text></MotionButton>
-        <MotionButton class="mixer-option recipe" feedback="icon" :busy="choosing" aria-label="我的配方" @click="chooseRecipe"><text class="option-label">我的配方</text><text class="option-value">{{ mix.saved ? '本机配方' : '雨夜篝火' }}</text><text class="option-note">{{ mix.saved ? '已保存 · 点击管理' : '示例配方 · 点击管理' }}</text></MotionButton>
+        <MotionButton class="mixer-option" feedback="icon" :busy="choosing || live.busy" aria-label="调整助眠定时" @click="chooseTimer"><text class="option-label">自动关闭</text><text class="option-value">{{ !config.useMock ? live.seconds + ' 秒' : mix.timer ? `${mix.timer} 分钟` : '已关闭' }}</text><text class="option-note">点击可调整</text></MotionButton>
+        <MotionButton class="mixer-option recipe" feedback="icon" :busy="choosing || live.busy" aria-label="我的配方" @click="chooseRecipe"><text class="option-label">我的配方</text><text class="option-value">{{ !config.useMock ? live.selected?.title || '我的环境音' : mix.saved ? '本机配方' : '雨夜篝火' }}</text><text class="option-note">{{ !config.useMock ? '点击管理' : mix.saved ? '已保存 · 点击管理' : '示例配方 · 点击管理' }}</text></MotionButton>
       </view>
-      <MotionButton class="start-sleep" feedback="icon" :busy="choosing" :aria-label="playing ? '暂停助眠演示' : '开始助眠演示'" :aria-pressed="playing ? 'true' : 'false'" @click="toggle"><text>{{ playing ? '暂停助眠' : '开始助眠' }}</text><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></MotionButton>
-      <text class="mixer-demo-note">界面演示 · 暂无音源，定时不实际执行</text>
+      <view v-if="!config.useMock && showTimer" class="mixer-track"><label>计划时长（秒）<input v-model="live.seconds" type="number" maxlength="10" /></label></view>
+      <view v-if="!config.useMock && live.manage" class="mixer-track">
+        <MotionButton v-for="p in live.presets" :key="p.id" class="preset" :busy="live.busy" @click="live.choose(p)">{{p.title}}</MotionButton>
+        <input v-model="live.title" placeholder="配方名称" maxlength="80" />
+        <MotionButton class="save" :busy="live.busy" @click="live.save">保存配方</MotionButton>
+        <MotionButton v-if="live.selected" :busy="live.busy" @click="live.selected=undefined; live.title='我的环境音'">另建配方</MotionButton>
+      </view>
+      <text v-if="live.error" role="alert">{{live.error}}</text><MotionButton v-if="live.error" @click="live.load">重新同步</MotionButton>
+      <MotionButton class="start-sleep" feedback="icon" :busy="choosing || live.busy" :aria-label="!config.useMock ? '开始助眠' : playing ? '暂停助眠演示' : '开始助眠演示'" :aria-pressed="playing ? 'true' : 'false'" @click="toggle"><text>{{ playing ? '暂停助眠' : '开始助眠' }}</text><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></MotionButton>
+      <text v-if="config.useMock" class="mixer-demo-note">界面演示 · 暂无音源，定时不实际执行</text>
     </view>
   </ScreenFrame>
 </template>

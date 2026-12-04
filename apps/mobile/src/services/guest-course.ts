@@ -1,6 +1,6 @@
 import type { Course, Lesson } from '../../../../contracts/models';
 
-export const guestPreview = import.meta.env.MODE === 'wechat-preview';
+export const guestPreview = import.meta.env.MODE === 'wechat-preview' && import.meta.env.VITE_STAGING_DEMO_MEDIA !== 'true';
 export function devtoolsVideoUrl(ticketUrl?: string) {
   // #ifdef MP-WEIXIN
   const media = import.meta.env.VITE_PREVIEW_MEDIA_ORIGIN;

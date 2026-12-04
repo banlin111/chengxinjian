@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import PageShell from './PageShell.vue';
 import { backScreen } from '../config/screens';
-const props = defineProps<{ screen: number; primary?: boolean; gradient?: boolean; footer?: boolean; onBack?: () => void }>();
+const props = defineProps<{ screen: number; primary?: boolean; gradient?: boolean; footer?: boolean; liveAccount?: boolean; nativeHeader?: boolean; onBack?: () => void }>();
 function back() { if (props.onBack) props.onBack(); else backScreen(); }
 </script>
 <template>
   <PageShell :home="gradient" :secondary="!primary">
     <view class="pdf-screen" :class="{ 'screen-with-footer': footer, 'screen-primary': primary, 'screen-refined': screen >= 9 && screen !== 13 && screen !== 17 }" :data-screen="screen">
       <!-- #ifdef H5 -->
-      <view class="screen-status" aria-hidden="true">
+      <view v-if="!nativeHeader" class="screen-status" aria-hidden="true">
         <text v-if="primary">9:41</text><view v-else />
         <view class="screen-status-icons"><image src="/static/ui/signal.svg" /><image src="/static/ui/wifi.svg" /><image src="/static/ui/battery.svg" /></view>
       </view>
       <!-- #endif -->
-      <button role="button" v-if="!primary" class="screen-back" aria-label="返回上一页" @click="back"><image src="/static/ui/chevron.svg" /></button>
+      <button role="button" v-if="!primary && !nativeHeader" class="screen-back" aria-label="返回上一页" @click="back"><image src="/static/ui/chevron.svg" /></button>
       <text v-if="[7,8,9,15,16,19,20,21,22].includes(screen)" class="screen-demo">演示数据</text>
       <slot />
-      <text v-if="screen >= 9 && screen !== 13 && screen !== 17" class="refined-note">页面数据为演示，不代表真实账户与权益</text>
+      <text v-if="!liveAccount && screen >= 9 && screen !== 13 && screen !== 17" class="refined-note">页面数据为演示，不代表真实账户与权益</text>
     </view>
   </PageShell>
 </template>
