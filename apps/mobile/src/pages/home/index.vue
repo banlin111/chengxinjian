@@ -31,22 +31,23 @@ const scrollLeft = ref(0);
 let savedScrollLeft = 0;
 let loadVersion = 0;
 function rememberScroll(event: { detail: { scrollLeft: number } }) { savedScrollLeft = event.detail.scrollLeft; }
-function navigate(destination: 'player' | 'course-detail' | 'courses' | 'practice', courseId?: string) {
+function navigate(destination: 'player' | 'course-detail' | 'meditation-detail' | 'courses' | 'practice', id?: string) {
+  const key = destination === 'meditation-detail' ? 'id' : 'courseId';
   const options = {
-    url: `/pages/${destination}/index${courseId ? `?courseId=${encodeURIComponent(courseId)}&from=home` : ''}`,
+    url: `/pages/${destination}/index${id ? `?${key}=${encodeURIComponent(id)}&from=home` : ''}`,
     fail: () => {
       resetExpansion();
       navigating.value = false;
       uni.showToast({ title: '暂时无法打开，请重试', icon: 'none' });
     },
   };
-  if (destination === 'player' || destination === 'course-detail') uni.navigateTo(options);
+  if (destination === 'player' || destination === 'course-detail' || destination === 'meditation-detail') uni.navigateTo(options);
   else uni.switchTab(options);
 }
-function open(destination: 'courses' | 'practice') {
+function open(destination: 'courses' | 'practice' | 'meditation-detail', id?: string) {
   if (navigating.value) return;
   navigating.value = true;
-  navigate(destination);
+  navigate(destination, id);
 }
 function openCourse(course: Course, selector: string) {
   if (navigating.value) return;
@@ -181,7 +182,21 @@ onLoad(reload);
         </scroll-view>
       </view>
 
-      <view v-if="!home.newCourses.length && !home.recommendedCourses.length" class="state-card">
+      <view v-if="home.recommendedMeditations.length" class="weekly-section">
+        <view class="section weekly-heading"><text class="section-title">引导冥想</text></view>
+        <scroll-view class="weekly-scroll" scroll-x :show-scrollbar="false">
+          <view class="weekly-row">
+            <MotionButton v-for="guide in home.recommendedMeditations" :key="guide.id" class="mini-card meditation-card"
+              feedback="card" :disabled="navigating" :aria-label="guide.title" @click="open('meditation-detail', guide.id)">
+              <view class="mini-image-wrap"><image :src="demoMediaUrl(guide.coverUrl)" mode="aspectFill" /></view>
+              <text class="mini-title">{{ guide.title }}</text>
+              <text class="mini-meta">{{ durationLabel(guide.durationSeconds) }} · {{ guide.accessPolicy === 'free' ? '免费' : '会员专享' }}</text>
+            </MotionButton>
+          </view>
+        </scroll-view>
+      </view>
+
+      <view v-if="!home.newCourses.length && !home.recommendedCourses.length && !home.recommendedMeditations.length" class="state-card">
         <text class="state-title">新内容正在准备中</text>
         <text class="state-description">稍后再来看看，也可以先到练习页逛逛。</text>
         <MotionButton class="outline-button" :disabled="navigating" @click="open('practice')">去练习</MotionButton>
