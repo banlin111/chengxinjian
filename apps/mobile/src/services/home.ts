@@ -1,6 +1,6 @@
 import type { Course, Home } from '../../../../contracts/models';
 import { config } from '../config';
-import { get } from './http';
+import { catalogGet } from './user-session';
 function mockCourse(id: string, title: string, coverUrl: string, seconds: number, learners: number, free = false): Course {
   return {
     id, version: 1, createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z', title,
@@ -23,7 +23,7 @@ const sampleHome: Home = {
   recommendedMeditations: [], newCourses: sampleCourses.slice(1), notices: [], banners: [], checkedInToday: false, streakDays: 6,
 };
 export async function getHome(): Promise<Home> {
-  if (!config.useMock) return get<Home>('/home');
+  if (!config.useMock) return catalogGet<Home>('/home');
   await new Promise(resolve => setTimeout(resolve, 250));
   // Testable preview states; intentionally never used in live API mode.
   const state = uni.getStorageSync('cxj.mock.homeState');

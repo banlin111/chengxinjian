@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const root = path.resolve(process.env.UNI_OUTPUT_DIR || 'dist/build/mp-weixin');
+const root = path.resolve(process.env.UNI_OUTPUT_DIR || process.argv[2] || 'dist/build/mp-weixin');
 const files = new Set();
 function scan(dir) {
   for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {

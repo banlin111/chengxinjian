@@ -11,17 +11,19 @@ import { useMixerPreviewStore } from '../stores/mixer-preview';
 import { usePreviewPreferences } from '../stores/preview-preferences';
 import type { Course } from '../../../../contracts/models';
 import type { PlayerTransitionState } from '../composables/usePlayerTransition';
-const props = defineProps<{ course?: Pick<Course, 'id' | 'title' | 'coverUrl' | 'totalSeconds'> | null; fromHome?: boolean; sourceLabel?: string; transitionState?: PlayerTransitionState }>();
-const emit = defineEmits<{ (event: 'close'): void }>();
+const props = defineProps<{ course?: Pick<Course, 'id' | 'title' | 'coverUrl' | 'totalSeconds'> | null; fromHome?: boolean; sourceLabel?: string; transport?: { playing: boolean; position: number; sleepMinutes: number }; transitionState?: PlayerTransitionState }>();
+const emit = defineEmits<{ (event: 'close' | 'toggle'): void; (event: 'seek' | 'rate' | 'sleep', value: number): void }>();
 const { notice } = useScreenPreview(5);
 const { navigating, navigate } = usePreviewNavigation();
 const mix = useMixerPreviewStore();
-const playing = ref(false);
+const previewPlaying = ref(false);
+const playing = computed(() => props.transport?.playing ?? previewPlaying.value);
+const scrubbing = ref(false);
 const liked = ref(true);
 const shuffled = ref(false);
 const preferences = usePreviewPreferences();
 const speed = ref(preferences.speed);
-const timer = ref(30);
+const timer = ref(props.transport ? 0 : 30);
 const progress = ref(38);
 const visible = ref(true);
 const choosing = ref(false);
@@ -32,32 +34,42 @@ const selectedCourse = computed(() => props.transitionState?.course ?? props.cou
 const fromSelection = computed(() => Boolean(props.transitionState) || props.fromHome);
 const selectionLabel = computed(() => props.transitionState?.sourceLabel || props.sourceLabel || '首页精选');
 const duration = computed(() => Math.max(0, selectedCourse.value?.totalSeconds ?? 1800));
-const elapsed = computed(() => Math.floor(progress.value * duration.value / 100));
+const elapsed = computed(() => props.transport && !scrubbing.value
+  ? Math.floor(props.transport.position) : Math.floor(progress.value * duration.value / 100));
+const sliderValue = computed(() => props.transport && !scrubbing.value && duration.value
+  ? props.transport.position * 100 / duration.value : progress.value);
+function togglePlayback() {
+  if (props.transport) emit('toggle');
+  else previewPlaying.value = !previewPlaying.value;
+}
 const artwork = computed(() => selectedCourse.value?.coverUrl || '/static/prototype/4ddf17d53d3d.jpg');
-const timerLabel = computed(() => timer.value ? `定时 ${timer.value} 分` : '定时关闭');
+const activeTimer = computed(() => props.transport?.sleepMinutes ?? timer.value);
+const timerLabel = computed(() => activeTimer.value ? `定时 ${activeTimer.value} 分` : '定时关闭');
 watch(() => [selectedCourse.value?.id, fromSelection.value], () => {
-  progress.value = fromSelection.value ? 0 : 38; playing.value = false; liked.value = !fromSelection.value;
+  progress.value = fromSelection.value ? 0 : 38; previewPlaying.value = false; liked.value = !fromSelection.value;
 }, { immediate: true });
 onShow(() => { visible.value = true; });
-onHide(() => { visible.value = false; playing.value = false; });
+onHide(() => { visible.value = false; previewPlaying.value = false; });
 function timeLabel(seconds: number) { return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`; }
-function seek(event: { detail: { value: number } }) {
+function seek(event: { detail: { value: number } }, commit: boolean) {
   if (!duration.value || blocked.value) return;
   progress.value = Math.min(100, Math.max(0, event.detail.value));
+  scrubbing.value = !commit;
+  if (props.transport && commit) emit('seek', progress.value * duration.value / 100);
 }
 function selectOption(kind: 'speed' | 'timer') {
   if (blocked.value) return;
   choosing.value = true;
   const values = kind === 'speed' ? [.75,1,1.25,1.5,2] : [0,15,30,45,60];
-  const current = kind === 'speed' ? speed.value : timer.value;
+  const current = kind === 'speed' ? speed.value : activeTimer.value;
   uni.showActionSheet({
     itemList: values.map(value => `${kind === 'speed' ? `${value} 倍速` : value ? `${value} 分钟后关闭` : '关闭定时'}${value === current ? ' · 当前' : ''}`),
-    success: result => { const value = values[result.tapIndex]; if (value === undefined) return; if (kind === 'speed') speed.value = value; else timer.value = value; },
+    success: result => { const value = values[result.tapIndex]; if (value === undefined) return; if (kind === 'speed') { speed.value = value; emit('rate', value); } else { timer.value = value; emit('sleep', value); } },
     complete: () => { choosing.value = false; },
   });
 }
-function stepPreview() { notice('播放预览', '当前只提供一条试听占位，其他音频将在接入后展示。'); }
-function back() { playing.value = false; if (props.transitionState?.nativeOpen) emit('close'); else backScreen(); }
+function stepPreview() { if (props.transport) { notice('课节目录', '本节只有一条音轨，可返回目录选择其他课节。'); return; } notice('播放预览', '当前只提供一条试听占位，其他音频将在接入后展示。'); }
+function back() { previewPlaying.value = false; if (props.transitionState?.nativeOpen) emit('close'); else backScreen(); }
 </script>
 
 <template>
@@ -67,7 +79,7 @@ function back() { playing.value = false; if (props.transitionState?.nativeOpen) 
     <view v-if="animating" class="expansion-scrim" />
     <view :class="animating ? 'expansion-frame' : undefined" :style="animating ? transitionState?.frameStyle : undefined">
       <view :class="animating ? 'expansion-destination' : undefined" :style="animating ? transitionState?.backgroundStyle : undefined">
-  <ScreenFrame :screen="5" :on-back="back">
+  <ScreenFrame :screen="5" :on-back="back" :native-header="!!transport">
     <image class="player-background" mode="aspectFill" :src="selectedCourse?.coverUrl || '/static/prototype/6907df7f1eed.jpg'" aria-hidden="true" />
     <view class="player-shade" />
     <view class="player-content screen-content">
@@ -80,23 +92,23 @@ function back() { playing.value = false; if (props.transitionState?.nativeOpen) 
       <text class="player-title">{{ selectedCourse?.title || '星空身体扫描' }}</text>
       <text class="player-subtitle">{{ fromSelection ? selectionLabel : '林涧 · 系列《深度放松》 · 第 5 集' }}</text>
       <view class="player-progress">
-        <slider class="player-slider" aria-label="播放进度" :disabled="!duration || blocked" :block-size="14" :value="progress" @changing="seek" @change="seek" active-color="#3FB3A3" background-color="rgba(255,255,255,.2)" block-color="#ffffff" />
+        <slider class="player-slider" aria-label="播放进度" :disabled="!duration || blocked" :block-size="14" :value="sliderValue" @changing="seek($event, false)" @change="seek($event, true)" active-color="#3FB3A3" background-color="rgba(255,255,255,.2)" block-color="#ffffff" />
         <view class="player-times"><text>{{ duration ? timeLabel(elapsed) : '--:--' }}</text><text>{{ duration ? `-${timeLabel(duration - elapsed)}` : '时长待配置' }}</text></view>
       </view>
       <view class="player-controls">
-        <MotionButton class="player-control shuffle-control" :class="{ 'control-active': shuffled }" feedback="icon" aria-label="随机播放" :aria-pressed="shuffled ? 'true' : 'false'" data-action="shuffle" :busy="blocked" @click="shuffled = !shuffled"><AppIcon asset="fas-shuffle-f2eee4" /><view class="mode-dot" :class="{ 'mode-enabled': shuffled }" /></MotionButton>
+        <MotionButton class="player-control shuffle-control" :class="{ 'control-active': shuffled }" feedback="icon" aria-label="随机播放" :aria-pressed="shuffled ? 'true' : 'false'" data-action="shuffle" :busy="blocked" @click="transport ? stepPreview() : shuffled = !shuffled"><AppIcon asset="fas-shuffle-f2eee4" /><view class="mode-dot" :class="{ 'mode-enabled': shuffled }" /></MotionButton>
         <MotionButton class="player-control step-control" feedback="icon" aria-label="上一首" data-action="backward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-backward-step-ffffff" /></MotionButton>
-        <MotionButton class="player-toggle" feedback="icon" aria-label="播放状态切换" :aria-pressed="playing ? 'true' : 'false'" data-action="播放状态切换" :busy="blocked" @click="playing = !playing"><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></MotionButton>
+        <MotionButton class="player-toggle" feedback="icon" :aria-label="transport ? (playing ? '暂停音频' : '播放音频') : '播放状态切换'" :aria-pressed="playing ? 'true' : 'false'" data-action="播放状态切换" :busy="blocked" @click="togglePlayback"><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></MotionButton>
         <MotionButton class="player-control step-control" feedback="icon" aria-label="下一首" data-action="forward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-forward-step-ffffff" /></MotionButton>
         <MotionButton class="player-control speed-control" feedback="icon" aria-label="切换倍速" data-action="切换倍速" :busy="blocked" @click="selectOption('speed')"><text>{{ speed }}x</text></MotionButton>
       </view>
       <view class="player-tools">
         <MotionButton class="player-tool" feedback="icon" aria-label="调整定时" data-action="调整定时" :busy="blocked" @click="selectOption('timer')"><AppIcon asset="fas-stopwatch-a8c5bd" /><text>{{ timerLabel }}</text></MotionButton>
-        <MotionButton class="player-tool" feedback="icon" :aria-label="mix.rainLabel" data-action="打开助眠混音" :busy="blocked" @click="navigate('/pages/mixer/index')"><AppIcon asset="fas-music-a8c5bd" /><text>{{ mix.rainLabel }}</text></MotionButton>
+        <MotionButton class="player-tool" feedback="icon" :aria-label="transport ? '混音预览' : mix.rainLabel" data-action="打开助眠混音" :busy="blocked" @click="navigate('/pages/mixer/index')"><AppIcon asset="fas-music-a8c5bd" /><text>{{ transport ? '混音预览' : mix.rainLabel }}</text></MotionButton>
         <MotionButton class="player-tool" feedback="icon" aria-label="后台播放" data-action="后台播放" :busy="blocked" @click="notice('后台播放', '后台音频能力尚未接入，当前仅展示入口。')"><AppIcon asset="fas-mobile-screen-a8c5bd" /><text>后台播放</text></MotionButton>
         <MotionButton class="player-tool player-like" feedback="icon" :aria-label="liked ? '取消喜欢' : '喜欢'" :aria-pressed="liked ? 'true' : 'false'" data-action="已喜欢" :busy="blocked" @click="liked = !liked"><AppIcon :asset="liked ? 'fas-heart-3fb3a3' : 'far-heart-a8c5bd'" /><text>{{ liked ? '已喜欢' : '喜欢' }}</text></MotionButton>
       </view>
-      <text class="player-demo-note">界面演示 · 暂无音频{{ shuffled ? ' · 随机模式' : '' }}</text>
+      <text v-if="!transport" class="player-demo-note">界面演示 · 暂无音频{{ shuffled ? ' · 随机模式' : '' }}</text>
     </view>
   </ScreenFrame>
       </view>

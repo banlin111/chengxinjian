@@ -33,5 +33,5 @@ button.outline-button { display: inline-flex; border: 1px solid var(--line); pad
 .page-inactive view, .page-inactive button, .page-inactive image, .page-inactive text { animation: none !important; transition: none !important; }
 /* H5 previews retain real responsive width; no artificial phone bezel or status bar. */
 /* #ifdef H5 */
-@media (min-width: 600px) { uni-app { max-width: 375px; margin: 0 auto; border-inline: 1px solid #2a3d33; } uni-tabbar .uni-tabbar { max-width: 375px; margin: 0 auto; } }
+@media (min-width: 600px) { uni-page-refresh { max-width: 375px; } uni-app { max-width: 375px; margin: 0 auto; border-inline: 1px solid #2a3d33; } uni-tabbar .uni-tabbar { max-width: 375px; margin: 0 auto; } }
 /* #endif */

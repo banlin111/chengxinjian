@@ -4,13 +4,14 @@
   "private": true,
   "scripts": {
     "dev:h5": "uni --host 0.0.0.0 --port 5173",
-    "dev:mp-weixin": "uni -p mp-weixin",
+    "dev:mp-weixin": "uni -p mp-weixin --mode wechat-preview --outDir dist/frontend-mock/mp-weixin",
     "build:h5": "uni build",
-    "build:mp-weixin": "uni build -p mp-weixin && node scripts/check-mp-components.cjs",
+    "build:mp-weixin": "uni build -p mp-weixin --mode wechat-preview --outDir dist/frontend-mock/mp-weixin && node scripts/check-mp-components.cjs dist/frontend-mock/mp-weixin",
     "typecheck": "vue-tsc --noEmit",
     "test:e2e": "playwright test",
     "check": "npm run typecheck && npm run build:h5 && npm run build:mp-weixin",
-    "styles": "node scripts/build-prototype-styles.cjs"
+    "styles": "node scripts/build-prototype-styles.cjs",
+    "preview:media": "node scripts/preview-media.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-5030420261029002",

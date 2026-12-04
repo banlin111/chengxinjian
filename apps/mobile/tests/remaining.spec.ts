@@ -1,13 +1,14 @@
 import { test, expect } from '@playwright/test';
 
-test('profile order shortcuts preserve the requested filter', async ({ page }) => {
-  for (const [entry, filter] of [['待付款','待付款'],['待发货','待发货'],['待收货','待收货 2'],['退换/售后','售后']]) {
-    await page.goto('/#/pages/profile/index');
-    await page.getByRole('button', { name: entry, exact: true }).click();
-    await expect(page.locator('[data-screen="15"]')).toBeVisible();
-    await expect(page.getByRole('button', { name: filter, exact: true })).toHaveAttribute('aria-pressed','true');
-    if (entry !== '待收货') await expect(page.getByText('暂无该状态的示例订单', {exact:true})).toBeVisible();
-  }
+test('guest can open settings and return to the profile login entry', async ({ page }) => {
+  await page.goto('/#/pages/profile/index');
+  await expect(page.getByRole('button', { name: '点击登录' })).toBeVisible();
+  await expect(page.locator('.wechat-login')).toHaveCount(0);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(page.locator('[data-screen="18"]')).toBeVisible();
+  await page.getByRole('button', { name: '返回上一页' }).click();
+  await page.getByRole('button', { name: '点击登录' }).click();
+  await expect(page.locator('.wechat-login')).toBeVisible();
 });
 
 test('affiliate level, poster wording and commission routes agree with their entry', async ({ page }) => {

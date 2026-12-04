@@ -1,5 +1,17 @@
 # 澄心涧：微信小程序与管理后台协作 README
 
+## 本地纯前端演示
+
+本分支保存微信开发者工具中的模拟数据版。安装 Node.js 后，在仓库根目录执行以下命令。
+
+```sh
+npm ci --prefix apps/mobile
+npm --prefix apps/mobile run build:mp-weixin
+```
+
+在微信开发者工具选择「导入」，打开 `apps/mobile/dist/frontend-mock/mp-weixin`。构建默认启用模拟数据和演示模块，底部「练习」打开打卡原型。练习天数、奖励和积分为页面演示数据。
+
+
 版本：0.1.0（开发契约草案）｜整理日期：2026-11-04｜两人开发
 
 **本期范围：实现《澄心涧.pdf》思维导图的全部业务功能，先交付微信小程序及 Web 管理后台；后端采用 Java / Spring Boot，三份原型的配色都保留为可切换主题。APP 排在后续阶段。**
