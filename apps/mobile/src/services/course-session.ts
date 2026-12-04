@@ -1,4 +1,4 @@
-import type { Agreement, LoginResult, Platform } from '../../../../contracts/models';
+import type { Agreement, Bootstrap, LoginResult, Platform } from '../../../../contracts/models';
 import { ApiError, request, saveSession, transport } from './http';
 
 export function loadAgreements() {
@@ -29,6 +29,15 @@ export function platform(): Platform {
   if (name.includes('harmony') || name === 'ohos') return 'wechat_harmony';
   if (name === 'windows' || name === 'devtools') return 'wechat_windows';
   throw new Error('当前微信平台暂不支持课程播放');
+}
+
+export function loadBootstrap() {
+  const info = uni.getSystemInfoSync();
+  return transport<Bootstrap>('GET', '/bootstrap', {
+    platform: platform(),
+    clientVersion: uni.getAccountInfoSync().miniProgram.version || info.appVersion || '0.1.0',
+    sdkVersion: info.SDKVersion,
+  });
 }
 
 export function operationId() {

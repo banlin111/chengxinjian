@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import PageShell from './PageShell.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import type { Agreement, Practice, PracticeEvent, PracticeStats } from '../../../../contracts/models';
-import { loadAgreements, loginWithConsent } from '../services/course-session';
+import type { Agreement, Bootstrap, Practice, PracticeEvent, PracticeStats } from '../../../../contracts/models';
+import { loadAgreements, loadBootstrap, loginWithConsent } from '../services/course-session';
 import { ApiError, session } from '../services/http';
 import { inTimerOrder, timerAccount, timerHistory, todayStats } from '../services/timer-practice';
 
@@ -11,6 +11,7 @@ const timer = ref<Practice | null>(null);
 const stats = ref<PracticeStats | null>(null);
 const records = ref<Practice[]>([]);
 const total = ref(0), page = ref(1), planned = ref('300');
+const rules = ref<Bootstrap['practiceRules'] | null>(null);
 const agreements = ref<Agreement[]>([]);
 const error = ref(''), busy = ref(false), ready = ref(false);
 const names = { active: '进行中', paused: '已暂停', completed: '已完成', abandoned: '已放弃' };
@@ -65,6 +66,10 @@ function action(kind: PracticeEvent['action']) {
 }
 async function load() {
   ready.value = false; error.value = ''; activeFrom = 0;
+  // #ifdef MP-WEIXIN
+  try { rules.value = (await loadBootstrap()).practiceRules; }
+  catch { rules.value = null; error.value = '练习规则加载失败，请重新同步'; }
+  // #endif
   if (!session()) {
     timer.value = null; stats.value = null; records.value = []; account = null;
     // #ifdef MP-WEIXIN
@@ -86,7 +91,14 @@ function login() {
 }
 function start() {
   const seconds = Number(planned.value);
-  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 2147483647) { error.value = '请输入有效的正整数秒数'; return; }
+  // #ifdef MP-WEIXIN
+  if (!rules.value) { error.value = '练习规则加载失败，请重新同步'; return; }
+  // #endif
+  if (!Number.isSafeInteger(seconds) || seconds < 1) { error.value = '请输入有效的正整数秒数'; return; }
+  if (rules.value && (seconds < rules.value.minTimerSeconds || seconds > rules.value.maxTimerSeconds)) {
+    error.value = `请输入 ${rules.value.minTimerSeconds} 至 ${rules.value.maxTimerSeconds} 秒之间的时长`;
+    return;
+  }
   if (!account || ongoing.value || !ready.value || busy.value) return;
   void run(async () => {
     error.value = '';
