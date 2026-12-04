@@ -443,6 +443,8 @@ class UserIntegrationTest {
     @Test void currentAgreementIsRequiredAgainAfterVersionUpdateAndHistoryIsRetained() throws Exception {
         login("old");
         jdbc.update("INSERT INTO agreement_version(agreement_type,version,title,content,effective_at,published,test_only) VALUES ('privacy','approved-v2','privacy','approved content',?,TRUE,FALSE)",Timestamp.from(clock.instant().minusSeconds(1)));
+        var refs = data(send(get("/api/v1/bootstrap?platform=wechat_ios&clientVersion=1&sdkVersion=3"),null,200)).get("agreements");
+        assertThat(refs.findValuesAsText("version")).containsExactlyInAnyOrder("approved-v2","local-test-2026-11-09");
         send(post("/api/v1/auth/wechat/login"),Map.of("code","stale","agreements",refs()),409);
         verify(wechat,never()).exchange("stale");
         send(post("/api/v1/auth/wechat/login"),Map.of("code","no-new-consent","agreements",List.of()),400);
@@ -456,6 +458,12 @@ class UserIntegrationTest {
         assertThatThrownBy(()->production.get(UserModels.AgreementType.privacy,"local-test-2026-11-09"))
             .isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.status()).isEqualTo(HttpStatus.NOT_FOUND));
         jdbc.update("INSERT INTO agreement_version(agreement_type,version,title,content,effective_at,published,test_only) VALUES ('privacy','future','title','text',?,TRUE,FALSE)",Timestamp.from(clock.instant().plusSeconds(86400)));
+        jdbc.update("INSERT INTO agreement_version(agreement_type,version,title,content,effective_at,published,test_only) VALUES ('user','draft','title','text',?,FALSE,FALSE)",Timestamp.from(clock.instant()));
+        assertThat(production.currentReferences()).isEmpty();
+        var preview = new MockEnvironment();
+        preview.setActiveProfiles("staging-agreements");
+        assertThat(new AgreementService(jdbc,clock,preview).currentReferences()).hasSize(2)
+            .allMatch(ref -> ref.version().equals("local-test-2026-11-09"));
         send(get("/api/v1/agreements/privacy?version=future"),null,404);
         assertThat(data(send(get("/api/v1/agreements/privacy"),null,200)).get("title").asText()).contains("仅本地测试");
     }

@@ -71,6 +71,21 @@ class PracticeIntegrationTest {
         token = user(owner);
         otherToken = user(other);
     }
+    @Test void publicBootstrapReturnsTheConfiguredRulesAndCapabilities() throws Exception {
+        String path = "/api/v1/bootstrap?clientVersion=0.1.0&sdkVersion=3.6.0";
+        var data = http(get(path + "&platform=wechat_ios"), null, null, 200).path("data");
+        assertThat(data.path("serverTime").asText()).isEqualTo(START.toString());
+        assertThat(data.path("practiceRules").path("checkinSeconds").asInt()).isEqualTo(12);
+        assertThat(data.path("practiceRules").path("ruleVersion").asText()).isEqualTo("test-only");
+        assertThat(data.path("practiceRules").path("minTimerSeconds").asInt()).isEqualTo(1);
+        assertThat(data.path("capabilities").path("maxMixTracks").asInt()).isEqualTo(5);
+        assertThat(data.path("capabilities").path("virtualPayment").booleanValue()).isFalse();
+        assertThat(data.path("support").path("phone").isNull()).isTrue();
+        http(get(path), null, null, 400);
+        http(get(path + "&platform=browser"), null, null, 400);
+        http(get("/api/v1/bootstrap?platform=wechat_android&clientVersion=1&sdkVersion="), null, null, 400);
+    }
+
     @Test void unapprovedRewardsOffByDefault() throws Exception {
         assertThat(http(get("/api/v1/rewards"),token,null,200).path("total").asInt()).isZero();
         assertThat(org.springframework.test.util.ReflectionTestUtils.getField(rules,"enabled")).isEqualTo(false);

@@ -35,6 +35,18 @@ public class AgreementService {
         }
         return rows.getFirst();
     }
+    public List<AgreementRef> currentReferences() {
+        String sql = """
+            SELECT agreement_type, version FROM (
+                SELECT agreement_type, version, ROW_NUMBER() OVER (
+                    PARTITION BY agreement_type ORDER BY effective_at DESC, version DESC
+                ) AS revision_rank
+                FROM agreement_version WHERE published=TRUE AND effective_at<=?
+            """ + visibility() + ") ranked WHERE revision_rank=1 ORDER BY agreement_type";
+        return jdbc.query(sql, (rs,n) -> new AgreementRef(AgreementType.valueOf(rs.getString(1)), rs.getString(2)),
+            Timestamp.from(clock.instant()));
+    }
+
     public List<Agreement> required() { return List.of(get(AgreementType.privacy,null),get(AgreementType.user,null)); }
     public void validateReferences(List<AgreementRef> refs, List<Agreement> current) {
         var seen=EnumSet.noneOf(AgreementType.class);

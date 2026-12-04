@@ -49,6 +49,17 @@ async function verify(mini) {
     return true;
   }
   const loggedIn = await consent();
+  const config = await fetch('http://127.0.0.1:18081/api/v1/bootstrap?platform=wechat_windows&clientVersion=0.1.0&sdkVersion=probe');
+  assert.equal(config.status, 200);
+  const { minTimerSeconds, maxTimerSeconds } = (await config.json()).data.practiceRules;
+  const duration = await get('.duration');
+  await duration.input(String(maxTimerSeconds + 1));
+  await tap('.start');
+  const rangeMessage = `请输入 ${minTimerSeconds} 至 ${maxTimerSeconds} 秒之间的时长`;
+  await until(async () => await text('.notice') === rangeMessage, 'server rule feedback');
+  const plan = Math.max(minTimerSeconds, Math.min(300, maxTimerSeconds));
+  await duration.input(String(plan));
+  console.log(JSON.stringify({ rangeMessage, validPlan: plan }));
   const before = await observe();
   console.log(JSON.stringify({ page:'pages/practice/index', confirmedTestAgreements: loggedIn, before }));
   await tap('.start');

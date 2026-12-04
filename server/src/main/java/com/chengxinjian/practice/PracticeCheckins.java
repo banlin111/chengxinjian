@@ -6,7 +6,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.*;
 import java.util.*;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -27,16 +26,12 @@ public class PracticeCheckins {
     private final int threshold;
     private final String ruleVersion;
 
-    PracticeCheckins(JdbcTemplate jdbc, UserService users, Clock clock,
-                     @Value("${app.practice.checkin-seconds:0}") int threshold,
-                     @Value("${app.practice.rule-version:}") String ruleVersion) {
-        if (threshold < 0 || ruleVersion.length() > 80 || (threshold > 0) == ruleVersion.isBlank())
-            throw new IllegalArgumentException("Configure a positive checkin threshold and rule version together");
+    PracticeCheckins(JdbcTemplate jdbc, UserService users, Clock clock, PracticeRules rules) {
         this.jdbc = jdbc;
         this.users = users;
         this.clock = clock;
-        this.threshold = threshold;
-        this.ruleVersion = ruleVersion;
+        this.threshold = rules.checkinSeconds();
+        this.ruleVersion = rules.ruleVersion();
     }
 
     LocalDate today() { return LocalDate.ofInstant(clock.instant(), PracticeLedger.SHANGHAI); }

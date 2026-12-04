@@ -1,5 +1,6 @@
 package com.chengxinjian.catalog;
 
+import com.chengxinjian.practice.PracticeRules;
 import com.chengxinjian.auth.*;
 import com.chengxinjian.common.*;
 import com.chengxinjian.user.UserPrincipal;
@@ -20,9 +21,9 @@ import static com.chengxinjian.catalog.MixPresets.*;
 @Transactional(isolation=Isolation.REPEATABLE_READ)
 public class MixPresetController {
     private static final String MINE="/me/mix-presets", ADMIN="/admin/content/mix-presets";
-    record Personal(@NotBlank @Size(max=200) String title,@NotNull @Size(min=1,max=5) List<@NotNull @Valid Track> tracks,
+    record Personal(@NotBlank @Size(max=200) String title,@NotNull @Size(min=1,max=PracticeRules.MAX_MIX_TRACKS) List<@NotNull @Valid Track> tracks,
                     @Positive Integer version) {}
-    record Editorial(@NotBlank @Size(max=200) String title,@NotNull @Size(min=1,max=5) List<@NotNull @Valid Track> tracks,
+    record Editorial(@NotBlank @Size(max=200) String title,@NotNull @Size(min=1,max=PracticeRules.MAX_MIX_TRACKS) List<@NotNull @Valid Track> tracks,
                      @NotNull @Pattern(regexp=CategoryModels.STATUS) String status,@Positive Integer version) {}
     record Revision(@NotNull @Positive Integer version) {}
     private final MixPresets presets;

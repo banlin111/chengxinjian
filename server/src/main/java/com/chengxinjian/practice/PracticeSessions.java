@@ -32,7 +32,7 @@ public class PracticeSessions {
     private static final String BASE = "/practice/sessions";
     private static final int HEARTBEAT_SECONDS = 20;
     record Start(@NotNull @Pattern(regexp="timer|guided|noise") String kind, @NotNull @Positive Integer plannedSeconds,
-                 @NotNull @Size(max=5) List<@NotNull @Valid Track> tracks, @Size(max=36) String meditationId, @Size(min=1,max=36) String mixPresetId, String endBellAssetId) {}
+                 @NotNull @Size(max=PracticeRules.MAX_MIX_TRACKS) List<@NotNull @Valid Track> tracks, @Size(max=36) String meditationId, @Size(min=1,max=36) String mixPresetId, String endBellAssetId) {}
     record Event(@NotBlank @Size(max=36) String eventId, @NotNull @Positive Integer sequence,
                  @NotNull @Pattern(regexp="heartbeat|pause|resume|finish|abandon") String action,
                  @NotNull @PositiveOrZero Integer activeDeltaSeconds, @NotNull Instant occurredAt) {}
@@ -51,25 +51,24 @@ public class PracticeSessions {
     private final PracticeLedger ledger;
     private final ObjectMapper json;
     private final Clock clock;
-    private final int minTimer, maxTimer, eventCap, backlog;
+    private final int eventCap, backlog;
+    private final PracticeRules rules;
     private final PracticeCheckins checkins;
     private final PracticeAudioCatalog audio;
     private final MixPresets presets;
 
     PracticeSessions(JdbcTemplate jdbc, UserService users, PracticeLedger ledger, ObjectMapper json, Clock clock, PracticeCheckins checkins, PracticeAudioCatalog audio,MixPresets presets,
-                     @Value("${app.practice.min-timer-seconds:1}") int minTimer,
-                     @Value("${app.practice.max-timer-seconds:2147483647}") int maxTimer,
+                     PracticeRules rules,
                      @Value("${app.practice.max-event-seconds:60}") int eventCap,
                      @Value("${app.practice.backfill-seconds:300}") int backlog) {
-        if (minTimer < 1 || maxTimer < minTimer || eventCap < 1 || backlog < eventCap)
+        if (eventCap < 1 || backlog < eventCap)
             throw new IllegalArgumentException("Invalid practice timing configuration");
         this.jdbc = jdbc;
         this.users = users;
         this.ledger = ledger;
         this.json = json;
         this.clock = clock;
-        this.minTimer = minTimer;
-        this.maxTimer = maxTimer;
+        this.rules = rules;
         this.eventCap = eventCap;
         this.backlog = backlog;
         this.checkins = checkins;
@@ -131,7 +130,7 @@ public class PracticeSessions {
             throw BusinessException.invalid("引导练习需要 meditationId，白噪音练习需要音轨");
         if (tracks.stream().map(Track::noiseId).distinct().count()!=tracks.size())
             throw BusinessException.invalid("同一音轨不能重复");
-        if (input.plannedSeconds() < minTimer || input.plannedSeconds() > maxTimer)
+        if (input.plannedSeconds() < rules.minTimerSeconds() || input.plannedSeconds() > rules.maxTimerSeconds())
             throw BusinessException.invalid("计划时长超出配置范围");
         var now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         var practice = new Practice(UUID.randomUUID().toString(), 1, now, now, input.kind(), "active", now, null,
