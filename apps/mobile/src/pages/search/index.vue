@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { demoMediaUrl } from '../../services/media-origin';
 import { computed, ref } from 'vue';
-import { onHide, onLoad, onReady } from '@dcloudio/uni-app';
+import { onHide, onLoad, onReady, onShow } from '@dcloudio/uni-app';
 import ScreenFrame from '../../components/ScreenFrame.vue';
 import MotionButton from '../../components/MotionButton.vue';
 import AppIcon from '../../components/AppIcon.vue';
@@ -13,12 +13,33 @@ import { config } from '../../config';
 import { catalogGet } from '../../services/user-session';
 import { courseAccessLabel } from '../../services/course-catalog';
 import { useCatalogPage } from '../../composables/useCatalogPage';
+import type { CoreApi } from '../../../../../contracts/api';
 import type { Page, SearchHit } from '../../../../../contracts/models';
 
 const { navigating, navigate } = usePreviewNavigation();
 const query = ref('');
 const submitted = ref('');
 const focused = ref(false);
+const liveHotTerms = ref<string[]>([]);
+const hotStatus = ref<'loading' | 'ready' | 'error'>('loading');
+const displayedHotTerms = computed(() => config.useMock ? hotSearches : liveHotTerms.value);
+let hotRequest = 0;
+async function loadHotTerms() {
+  if (config.useMock) return;
+  const current = ++hotRequest;
+  hotStatus.value = 'loading';
+  try {
+    const data = await catalogGet<CoreApi['GET /search/hot']['r']>('/search/hot');
+    if (current !== hotRequest) return;
+    liveHotTerms.value = data.keywords;
+    hotStatus.value = 'ready';
+  } catch {
+    if (current !== hotRequest) return;
+    liveHotTerms.value = [];
+    hotStatus.value = 'error';
+  }
+}
+onShow(loadHotTerms);
 function searchCatalog(kind: 'course' | 'meditation') {
   return useCatalogPage(async page => {
     const data = await catalogGet<Page<Extract<SearchHit, { kind: 'course' | 'meditation' }>>>(
@@ -111,11 +132,13 @@ function cancel() { focused.value = false; uni.hideKeyboard(); backScreen(); }
 
       <view v-else class="search-discover">
         <view class="search-section">
-          <view class="search-section-heading"><text class="search-section-title">热搜榜</text><view class="search-section-note"><AppIcon asset="fas-arrow-trend-up-e9c08a" /><text>示例热词</text></view></view>
+          <view class="search-section-heading"><text class="search-section-title">热搜榜</text><view class="search-section-note"><AppIcon asset="fas-arrow-trend-up-e9c08a" /><text>{{ config.useMock ? '示例热词' : '推荐热词' }}</text></view></view>
           <view class="hot-searches">
-            <MotionButton v-for="(term, index) in hotSearches" :key="term" class="hot-search" feedback="icon" :aria-label="term" :busy="navigating" @click="runSearch(term)">
+            <MotionButton v-for="(term, index) in displayedHotTerms" :key="term" class="hot-search" feedback="icon" :aria-label="term" :busy="navigating" @click="runSearch(term)">
               <view class="hot-pill"><text v-if="index < 3" class="hot-rank" :class="{ 'rank-third': index === 2 }">{{ index + 1 }}</text><text>{{ term }}</text></view>
             </MotionButton>
+            <MotionButton v-if="!config.useMock && hotStatus === 'error'" class="hot-retry" feedback="link" @click="loadHotTerms">热词加载失败，重试</MotionButton>
+            <text v-else-if="!config.useMock && !displayedHotTerms.length" class="history-empty">{{ hotStatus === 'loading' ? '正在加载热词…' : '暂无推荐热词' }}</text>
           </view>
         </view>
         <view class="search-section history-section">
