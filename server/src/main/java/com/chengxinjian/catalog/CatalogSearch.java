@@ -3,7 +3,11 @@ package com.chengxinjian.catalog;
 import com.chengxinjian.common.ApiResponse;
 import com.chengxinjian.common.BusinessException;
 import com.chengxinjian.user.UserPrincipal;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.constraints.*;
+import java.time.Instant;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -32,7 +36,10 @@ public class CatalogSearch {
     private final PracticeAudioCatalog audio;
     private final TeacherService teachers;
 
-    CatalogSearch(JdbcClient jdbc,CourseCatalog courses,PracticeAudioCatalog audio,TeacherService teachers) {
+    private final ObjectMapper json;
+
+    CatalogSearch(JdbcClient jdbc,CourseCatalog courses,PracticeAudioCatalog audio,TeacherService teachers,ObjectMapper json) {
+        this.json=json;
         this.jdbc=jdbc;
         this.courses=courses;
         this.audio=audio;
@@ -41,6 +48,22 @@ public class CatalogSearch {
 
     private record Target(String kind,String id) {}
     record Hit(String kind,Object item) {}
+
+    record HotKeywords(List<String> keywords, Instant updatedAt) {}
+
+    @GetMapping("/api/v1/search/hot")
+    public ApiResponse<HotKeywords> hotKeywords() {
+        var hot = jdbc.sql("SELECT keywords_json, updated_at FROM search_hot_config WHERE id=1")
+            .query((rs, row) -> {
+                try {
+                    List<String> keywords = json.readValue(rs.getString("keywords_json"), new TypeReference<>() {});
+                    return new HotKeywords(keywords, rs.getTimestamp("updated_at").toInstant());
+                } catch (JsonProcessingException ex) {
+                    throw new IllegalStateException("热词配置无法读取", ex);
+                }
+            }).single();
+        return ApiResponse.ok(hot);
+    }
 
     @GetMapping("/api/v1/search")
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)

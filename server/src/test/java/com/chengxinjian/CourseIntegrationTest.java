@@ -49,6 +49,24 @@ class CourseIntegrationTest {
     @TestConfiguration static class TimeConfig {
         @Bean @Primary CourseClock courseClock() { return new CourseClock(); }
     }
+    @Test
+    void publicHotSearchPreservesEditorialOrderAndRevisionTime() throws Exception {
+        String path = "/api/v1/search/hot";
+        assertThat(http(get(path), null, null, 200).get("keywords").size()).isZero();
+        var revision = Instant.parse("2026-12-05T02:03:04Z");
+        var previous = jdbc.queryForObject("SELECT updated_at FROM search_hot_config WHERE id=1", Timestamp.class);
+        try {
+            jdbc.update("UPDATE search_hot_config SET keywords_json=?,updated_at=? WHERE id=1",
+                "[\"花间静观\",\"颂钵呼吸\"]", Timestamp.from(revision));
+            var hot = http(get(path), null, null, 200);
+            assertThat(hot.get("keywords")).isEqualTo(json.valueToTree(List.of("花间静观","颂钵呼吸")));
+            assertThat(Instant.parse(hot.get("updatedAt").asText())).isEqualTo(revision);
+            assertThat(http(get(path), user, null, 200)).isEqualTo(hot);
+        } finally {
+            jdbc.update("UPDATE search_hot_config SET keywords_json='[]',updated_at=? WHERE id=1", previous);
+        }
+    }
+
     @Autowired CourseClock clock;
     @AfterEach void restoreTime() { clock.fixed=null; }
     @Autowired MockMvc mvc;
