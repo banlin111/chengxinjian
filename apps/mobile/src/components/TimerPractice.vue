@@ -6,7 +6,7 @@ import type { Agreement, Bootstrap, Practice, PracticeEvent, PracticeStats } fro
 import { loadAgreements, loadBootstrap, loginWithConsent } from '../services/course-session';
 import { ApiError } from '../services/http';
 import { catalogGet as get, hasSession as session } from '../services/user-session';
-import { inTimerOrder, timerAccount, timerHistory, timerPresentation, todayStats } from '../services/timer-practice';
+import { inTimerOrder, timerAccount, timerHistory, practiceDuration, timerPresentation, todayStats } from '../services/timer-practice';
 
 const props = defineProps<{ visible: boolean; transitionState?: PlayerTransitionState }>();
 const emit = defineEmits<{ (event: 'close'): void }>();
@@ -81,7 +81,7 @@ async function load() {
   ready.value = false; error.value = ''; activeFrom = 0;
   // #ifdef MP-WEIXIN
   try { rules.value = (await loadBootstrap()).practiceRules; }
-  catch { rules.value = null; error.value = '练习规则加载失败，请重新同步'; }
+  catch { rules.value = null; error.value = '练习规则加载失败，请重试'; }
   // #endif
   if (!session()) {
     timer.value = null; stats.value = null; records.value = []; account = null;
@@ -106,7 +106,7 @@ function login() {
 function start() {
   const seconds = Number(planned.value);
   // #ifdef MP-WEIXIN
-  if (!rules.value) { error.value = '练习规则加载失败，请重新同步'; return; }
+  if (!rules.value) { error.value = '练习规则加载失败，请重试'; return; }
   // #endif
   if (!Number.isSafeInteger(seconds) || seconds < 1) { error.value = '请输入有效的正整数秒数'; return; }
   if (rules.value && (seconds < rules.value.minTimerSeconds || seconds > rules.value.maxTimerSeconds)) {
@@ -142,8 +142,8 @@ onBeforeUnmount(stopClock);
 </script>
 
 <template>
-  <PlayerScene embedded-practice from-home :course="playerCourse" :transition-state="transitionState"
-    :source-label="timer ? '练习打卡 · ' + names[timer.status] : '练习打卡'"
+  <PlayerScene embedded-practice from-home sleep-controls="transport" :course="playerCourse" :transition-state="transitionState"
+    :source-label="timer?.status === 'completed' ? '上次练习 · ' + practiceDuration(timer.creditedSeconds) : timer && ongoing ? names[timer.status] : '静坐片刻，回到此刻'"
     :practice-playing="active" :transport="{playing: active, position, sleepMinutes: 0}"
     :toggle-label="toggleLabel" :toggle-disabled="busy || !ready" @toggle="toggleTimer" @close="emit('close')">
     <view class="timer-tools">
@@ -156,7 +156,7 @@ onBeforeUnmount(stopClock);
       <label>计划时长（秒）<input v-model="planned" type="number" maxlength="10" class="duration" /></label>
     </view>
     <text v-if="error" class="notice" role="alert">{{ error }}</text>
-    <button v-if="error" :disabled="busy" class="retry" @click="reload">重新同步</button>
+    <button v-if="error" :disabled="busy" class="retry" @click="reload">重试</button>
     <view v-if="agreements.length" class="panel">
       <view v-for="item in agreements" :key="item.type" class="document">
         <text class="heading">{{ item.title }}</text><text>{{ item.content }}</text>
@@ -165,16 +165,15 @@ onBeforeUnmount(stopClock);
     </view>
     <text v-else-if="!ready && !error && !busy" class="notice">请在微信小程序中登录，查看本人的练习记录。</text>
     <view v-if="showRecords && ready" class="records">
-      <text v-if="timer" class="receipt">{{ names[timer.status] }} · 已计入 {{ timer.creditedSeconds }} 秒 · 计划 {{ timer.plannedSeconds }} 秒</text>
       <view v-if="stats" class="panel">
-        <text class="heading">今日练习 · 上海时间</text>
-        <text class="stats">{{ stats.from }} · 有效 {{ stats.totalSeconds }} 秒 · 完成 {{ stats.completedSessions }} 次</text>
+        <text class="heading">今日练习</text>
+        <text class="stats">{{ practiceDuration(stats.totalSeconds) }} · 完成 {{ stats.completedSessions }} 次</text>
       </view>
       <view class="panel">
-        <text class="heading">本人练习记录</text>
+        <text class="heading">我的练习记录</text>
         <text v-if="!total">暂无记录</text>
         <view v-for="item in records" :key="item.id" class="history-row">
-          <text>{{ shanghaiTime(item.startedAt) }} 上海 · {{ kinds[item.kind] }}</text>
+          <text>{{ shanghaiTime(item.startedAt).slice(5, 16) }} · {{ kinds[item.kind] }}</text>
           <text>{{ names[item.status] }} · {{ item.creditedSeconds }} 秒</text>
           <button v-if="!ongoing && item.kind === 'timer' && ['active','paused'].includes(item.status)" :disabled="busy" @click="select(item)">打开练习</button>
         </view>

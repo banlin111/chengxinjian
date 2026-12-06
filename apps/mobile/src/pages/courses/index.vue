@@ -32,18 +32,18 @@ const filters = computed(() => config.useMock ? courseFilters : [
 function catalogCard(course: Course) {
   return {
     id: course.id, title: course.title, coverUrl: course.coverUrl, summary: course.summary,
-    lessonCount: course.lessonCount, minutes: Math.round(course.totalSeconds / 60),
+    lessonCount: course.lessonCount, duration: course.totalSeconds > 0 ? (course.totalSeconds < 60 ? course.totalSeconds + ' 秒' : Math.round(course.totalSeconds / 60) + ' 分钟') : '',
     learners: formatLearners(course.learnerCount), label: courseAccessLabels[course.accessPolicy],
   };
 }
 const featured = computed(() => config.useMock
   ? { ...coursePreviews.camp, label: `¥${coursePreviews.camp.priceYuan}` }
-  : items.value.length > 1 && selectedFilter.value === 'all' ? catalogCard(items.value[0]) : null);
+  : items.value.length > 0 && selectedFilter.value === 'all' ? catalogCard(items.value[0]) : null);
 const courses = computed(() => {
   if (config.useMock) {
     const filter = courseFilters.find(item => item.id === selectedFilter.value) ?? courseFilters[0];
     const course = coursePreviews[filter.preview];
-    return [{ ...course, label: course.vip ? '会员课程' : course.hot ? '热' : '' }];
+    return [{ ...course, duration: course.minutes ? course.minutes + ' 分钟' : '', label: course.vip ? '会员课程' : course.hot ? '热' : '' }];
   }
   return items.value.slice(featured.value ? 1 : 0).map(catalogCard);
 });
@@ -96,9 +96,9 @@ onUnload(() => { disposed = true; requestVersion++; });
     <view class="courses-content screen-content">
       <text class="courses-title">课程</text>
       <GuestCourseEntry v-if="guestPreview" />
-      <MotionButton v-if="config.useMock" class="courses-search" feedback="icon" :busy="navigating" aria-label="搜索课程 / 导师 / 专题"
+      <MotionButton class="courses-search" feedback="icon" :busy="navigating" :aria-label="config.useMock ? '搜索课程 / 导师 / 专题' : '搜索课程 / 冥想'"
         @click="navigate('/pages/search/index')">
-        <AppIcon asset="fas-magnifying-glass-a8c5bd" /><text>搜索课程 / 导师 / 专题</text>
+        <AppIcon asset="fas-magnifying-glass-a8c5bd" /><text>{{ config.useMock ? '搜索课程 / 导师 / 专题' : '搜索课程 / 冥想' }}</text>
       </MotionButton>
 
       <scroll-view scroll-x :show-scrollbar="false">
@@ -130,7 +130,7 @@ onUnload(() => { disposed = true; requestVersion++; });
             </view>
             <text v-if="course.label" class="course-badge">{{ course.label }}</text>
             <text class="course-summary">{{ course.summary }}</text>
-            <view class="course-meta"><AppIcon asset="fas-user-a8c5bd" /><text>{{ course.learners }} · 共 {{ course.lessonCount }} 节{{ course.minutes === null ? '' : ` · ${course.minutes} 分钟` }}</text></view>
+            <view class="course-meta"><AppIcon asset="fas-user-a8c5bd" /><text>{{ course.learners }} · 共 {{ course.lessonCount }} 节{{ course.duration ? ' · ' + course.duration : '' }}</text></view>
           </view>
         </MotionButton>
         <text v-if="loading" class="catalog-status">正在加载课程…</text>
@@ -138,7 +138,7 @@ onUnload(() => { disposed = true; requestVersion++; });
           <text>{{ error }}</text>
           <MotionButton class="catalog-action" @click="loadNext">重新加载</MotionButton>
         </view>
-        <text v-else-if="!courses.length" class="catalog-status">这个分类暂无课程</text>
+        <text v-else-if="!courses.length && !featured" class="catalog-status">这个分类暂无课程</text>
         <MotionButton v-else-if="hasMore" class="catalog-action" @click="loadNext">加载更多课程</MotionButton>
       </view>
     </view>

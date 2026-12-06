@@ -51,6 +51,7 @@ function chooseSpeed() {
 <view class="u-z-20 u-px-5 screen-content relative" style="padding-top:calc(var(--top) + 0px)">
 <view class="u-text-_20px_ u-font-bold">设置</view>
 
+<template v-if="config.useMock">
 <view class="u-text-_11px_ u-text-sage u-mt-5 u-mb-2 u-tracking-wider">通知</view>
 <view class="u-rounded-2xl u-bg-white_8 u-border u-border-white_10 u-divide-y u-divide-white_8">
 <view class="u-flex u-items-center u-gap-3 u-px-4 u-py-3_5"><AppIcon asset="fas-bell-3fb3a3" class="u-text-jade u-w-5"></AppIcon><view class="u-flex-1"><view class="u-text-_13px_">每日练习提醒</view><view class="u-text-_10px_ u-text-sage_70 u-mt-0_5">本机偏好 · 尚未授权通知</view></view><switch aria-label="每日练习提醒" :disabled="busy" :checked="switches.reminder" @change="setSwitch('reminder', $event)" color="#3FB3A3"></switch></view>
@@ -73,6 +74,7 @@ function chooseSpeed() {
 </view>
 
 
+</template>
 <view class="settings-extra">
   <text class="settings-section-title">外观与动效</text>
   <view class="theme-options"><MotionButton v-for="item in themeOptions" :key="item.id" class="theme-option" feedback="icon" :aria-label="item.name" :aria-pressed="theme.current === item.id ? 'true' : 'false'" :class="{'theme-selected':theme.current===item.id}" @click="theme.setTheme(item.id)">{{ item.name }}</MotionButton></view>

@@ -217,7 +217,7 @@ onPullDownRefresh(async () => { try { await reload(); } finally { uni.stopPullDo
         </view>
       </view>
 
-      <view class="weekly-section">
+      <view v-if="config.useMock || home.newCourses.length" class="weekly-section">
         <view class="section weekly-heading">
           <text class="section-title">每周上新</text>
           <MotionButton class="more-link" feedback="link" :disabled="navigating" @click="open('courses')">

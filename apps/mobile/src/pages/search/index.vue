@@ -113,7 +113,7 @@ function cancel() { focused.value = false; uni.hideKeyboard(); backScreen(); }
         <view v-if="empty" class="search-empty-state">
           <view class="empty-symbol"><AppIcon asset="fas-magnifying-glass-a8c5bd" /></view>
           <text class="empty-title">{{ config.useMock ? '暂无匹配的示例内容' : '暂无匹配内容' }}</text>
-          <text class="empty-description">试试“身体扫描”或“颂钵音疗”。</text>
+          <text class="empty-description">{{ config.useMock ? '试试“身体扫描”或“颂钵音疗”。' : '试试其他课程或冥想名称。' }}</text>
           <MotionButton class="search-reset" feedback="icon" @click="clearQuery">换个关键词</MotionButton>
         </view>
         <view v-for="group in groups" :key="group.key" class="result-group" v-show="group.items.length || group.result.loading.value || group.result.errorMessage.value">

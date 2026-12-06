@@ -63,8 +63,24 @@ export function submitCheckin(practiceSessionId: string, key: string) {
   return request<Checkin>('POST', '/checkins', { practiceSessionId }, key);
 }
 
+export function shanghaiToday() {
+  return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+}
+
+export function weekStart(day: string) {
+  const date = new Date(day + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+  return date.toISOString().slice(0, 10);
+}
+
+export function practiceDuration(seconds: number) {
+  if (seconds < 60) return seconds + ' 秒';
+  const minutes = Math.floor(seconds / 60);
+  return minutes + ' 分钟' + (seconds % 60 ? ' ' + seconds % 60 + ' 秒' : '');
+}
+
 export function todayStats() {
-  const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  const day = shanghaiToday();
   return get<PracticeStats>('/me/practice/stats?from=' + day + '&to=' + day);
 }
 

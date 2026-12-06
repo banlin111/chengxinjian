@@ -6,7 +6,7 @@ import { onShow, onHide } from '@dcloudio/uni-app';
 import { config } from '../../config';
 import { hasSession, catalogGet } from '../../services/user-session';
 import TimerPractice from '../../components/TimerPractice.vue';
-import { latestPractice, submitCheckin, todayStats, timerPresentation } from '../../services/timer-practice';
+import { latestPractice, submitCheckin, todayStats, weekStart, timerPresentation } from '../../services/timer-practice';
 import { loadBootstrap, operationId } from '../../services/course-session';
 import type { PracticeStats } from '../../../../../contracts/models';
 
@@ -42,9 +42,8 @@ async function readCalendar() {
     daily.value = stats;
     eligibleSession.value = latest?.checkinEligible ? latest.id : '';
     threshold.value = seconds;
-    const day = new Date(stats.from + 'T00:00:00Z');
-    monday.value = day.getTime() - ((day.getUTCDay() + 6) % 7) * 86400000;
-    const from = new Date(monday.value).toISOString().slice(0, 10);
+    const from = weekStart(stats.from);
+    monday.value = Date.parse(from + 'T00:00:00Z');
     const result = await catalogGet<PracticeStats>('/me/practice/stats?from=' + from + '&to=' + stats.from);
     if (version === readVersion) week.value = result;
   } catch { if (version === readVersion) calendarError.value = true; }
@@ -91,6 +90,7 @@ function dismissPlayer() {
   if (!config.useMock) void readCalendar();
 }
 const busy = computed(() => previewBusy.value || playerBusy.value);
+function openReport() { uni.navigateTo({ url: '/pages/report/index' }); }
 function startPractice() {
   if (busy.value) return;
   openPlayer(config.useMock ? sampleCourses[0] : timerPresentation, { from: 'practice', label: '练习打卡', selector: '#practice-player-origin', artwork: false });
@@ -104,7 +104,7 @@ function startPractice() {
     custom-style="height:0;background:transparent;" @beforeleave="dismissPlayer" />
   <!-- #endif -->
 
-<ScreenFrame :screen="10" primary gradient>
+<ScreenFrame :screen="10" primary gradient :live-account="!config.useMock">
 
 <view class="u-z-20 u-px-5 screen-content relative" style="padding-top:calc(var(--top) + 0px)">
 <view class="u-text-_20px_ u-font-bold">练习 · 打卡</view>
@@ -126,7 +126,7 @@ function startPractice() {
 </view>
 
 <MotionButton v-if="calendarError" feedback="link" @click="readCalendar">周记录加载失败，重试</MotionButton>
-<view class="u-mt-5">
+<view v-if="config.useMock" class="u-mt-5">
 <view class="u-flex u-items-end u-justify-between u-mb-2_5">
 <view class="u-text-_16px_ u-font-bold">打卡里程碑</view>
 <MotionButton @click="notice('打卡奖励', '奖励目录与领取入口已保留，正式资格以后端结果为准。')" aria-label="全部奖励" class="legacy-action action-link u-text-_11px_ u-text-sage ui-action" data-action="全部奖励" role="button" feedback="icon" :busy="busy">全部奖励 <AppIcon asset="fas-chevron-right-a8c5bd" class="u-text-_9px_"></AppIcon></MotionButton>
@@ -148,7 +148,7 @@ function startPractice() {
 
 </view>
 
-<view class="u-mt-4 u-rounded-2xl u-bg-white_8 u-border u-border-white_10 u-p-3_5 u-flex u-items-center u-justify-between">
+<view v-if="config.useMock" class="u-mt-4 u-rounded-2xl u-bg-white_8 u-border u-border-white_10 u-p-3_5 u-flex u-items-center u-justify-between">
 <MotionButton @click="notice('练习心得', '录制入口已预留，尚未申请麦克风权限或上传文件。')" aria-label="录制上传练习心得" class="legacy-action u-flex u-items-center u-gap-2_5 ui-action" data-action="录制上传练习心得" role="button" feedback="icon" :busy="busy">
 <AppIcon asset="fas-coins-e9c08a" class="u-text-gold u-text-_17px_"></AppIcon>
 <view><view class="u-text-_12px_ u-font-semibold">录制上传练习心得</view><view class="u-text-_10px_ u-text-sage u-mt-0_5">{{ config.useMock ? '审核通过得 200 积分' : '录制功能待开放' }}</view></view>
@@ -156,6 +156,9 @@ function startPractice() {
 <AppIcon asset="fas-chevron-right-a8c5bd" class="u-text-_11px_ u-text-sage_60"></AppIcon>
 </view>
 
+<MotionButton v-if="!config.useMock && daily" class="practice-report" feedback="card" aria-label="查看静心报告" @click="openReport">
+  <AppIcon asset="fas-chart-simple-3fb3a3" /><view class="report-copy"><text>静心报告</text><text class="report-caption">回看本周的练习与打卡</text></view><AppIcon asset="fas-chevron-right-a8c5bd" />
+</MotionButton>
 <view id="practice-player-origin"><MotionButton @click="startPractice" :aria-label="config.useMock ? '今日打卡 · 完成 21 分钟冥想' : '开始练习'" class="legacy-action action-label u-mt-4 u-w-full u-py-4 u-rounded-full u-bg-gradient-to-r u-from-jade u-to-__6FCABB_ u-text-_15px_ u-font-bold u-shadow-xl u-shadow-jade_40 ui-action" data-action="今日打卡 · 完成 21 分钟冥想" role="button" feedback="icon" :busy="busy"><AppIcon asset="fas-spa-ffffff" class="u-mr-1_5"></AppIcon>{{ config.useMock ? '今日打卡 · 完成 21 分钟冥想' : '开始练习' }}</MotionButton></view>
 </view>
 
@@ -163,3 +166,8 @@ function startPractice() {
   <TimerPractice v-if="!config.useMock && playerTransition.nativeOpen" class="live-timer" :visible="visible" :transition-state="playerTransition" @close="dismissPlayer" />
   <PlayerScene v-else-if="playerTransition.nativeOpen || playerTransition.expansion" :transition-state="playerTransition" @close="closePlayer" />
 </template>
+
+<style scoped>
+.practice-report { display:flex; width:100%; align-items:center; gap:14px; margin-top:20px; padding:16px; color:var(--muted); border:1px solid var(--line); border-radius:16px; background:var(--surface); text-align:left; }
+.report-copy { flex:1; color:var(--text); font-weight:600; }.report-caption { display:block; margin-top:4px; font-size:12px; color:var(--muted); font-weight:400; }
+</style>
