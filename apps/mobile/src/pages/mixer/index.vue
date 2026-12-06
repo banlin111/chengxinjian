@@ -18,11 +18,19 @@ const choosing = ref(false);
 onLoad(() => mix.restoreSaved());
 onHide(() => { playing.value = false; });
 watch(() => mix.audible, value => { if (!value) playing.value = false; });
+function soundAppearance(title: string) {
+  if (/雨/.test(title)) return mixerTracks[0];
+  if (/溪|河|流水|海浪/.test(title)) return { icon: 'fas-water-2c8c82', color: '#65C6B4' };
+  if (/篝火/.test(title)) return mixerTracks[1];
+  if (/虫鸣/.test(title)) return mixerTracks[2];
+  return mixerTracks[3];
+}
 const rows = computed(() => config.useMock ? mixerTracks.map((t,i)=>({
   ...t, enabled:mix.enabled[i], volume:mix.volumes[i],
-})) : live.noises.map(n=>{
-  const selected=live.tracks.find(t=>t.noiseId===n.id);
-  return { id:n.id, name:n.title, icon:'fas-wind-a8c5bd', color:'#7FB2E5', enabled:!!selected, volume: Math.round((selected?.volume || 0)*100) };
+})) : live.noises.map(noise => {
+  const selected = live.tracks.find(track => track.noiseId === noise.id);
+  const { icon, color } = soundAppearance(noise.title);
+  return { id: noise.id, name: noise.title, icon, color, enabled: !!selected, volume: Math.round((selected?.volume || 0) * 100) };
 }));
 function toggleTrack(index:number) {
   if (!config.useMock) { live.toggle(live.noises[index]); return; }
@@ -30,7 +38,7 @@ function toggleTrack(index:number) {
 }
 function changeVolume(index: number, event: { detail: { value: number } }) { if (config.useMock) mix.setVolume(index,event.detail.value); else live.volume(live.noises[index].id,event.detail.value); }
 function chooseTimer() {
-  if (!config.useMock) { showTimer.value=!showTimer.value; return; }
+  if (!config.useMock) { live.manage = false; showTimer.value = !showTimer.value; return; }
   if (choosing.value) return;
   choosing.value = true;
   uni.showActionSheet({
@@ -40,7 +48,7 @@ function chooseTimer() {
   });
 }
 function chooseRecipe() {
-  if (!config.useMock) { live.manage=!live.manage; return; }
+  if (!config.useMock) { showTimer.value = false; live.manage = !live.manage; return; }
   if (choosing.value) return;
   choosing.value = true;
   const options = ['应用示例：雨夜篝火','保存当前配方到本机',...(mix.saved ? ['恢复本机配方'] : []),'分享配方（预留）'];
@@ -69,7 +77,7 @@ function toggle() {
     <view class="mixer-content screen-content">
       <text class="mixer-title">混合你的夜声</text>
       <text class="mixer-subtitle">叠加自然声音，调出专属入睡氛围</text>
-      <view class="mixer-tracks">
+      <view class="mixer-tracks" :class="{ 'live-tracks': !config.useMock }">
         <view v-for="(track,index) in rows" :key="track.id" class="mixer-track" :class="{ 'track-enabled': track.enabled }" :data-track="track.id">
           <view class="track-header">
             <view class="track-icon"><AppIcon :asset="track.icon" /></view><text class="track-name">{{ track.name }}</text>
@@ -87,11 +95,14 @@ function toggle() {
         <MotionButton class="mixer-option" feedback="icon" :busy="choosing || live.busy" aria-label="调整助眠定时" @click="chooseTimer"><text class="option-label">自动关闭</text><text class="option-value">{{ !config.useMock ? live.seconds + ' 秒' : mix.timer ? `${mix.timer} 分钟` : '已关闭' }}</text><text class="option-note">点击可调整</text></MotionButton>
         <MotionButton class="mixer-option recipe" feedback="icon" :busy="choosing || live.busy" aria-label="我的配方" @click="chooseRecipe"><text class="option-label">我的配方</text><text class="option-value">{{ !config.useMock ? live.selected?.title || '我的环境音' : mix.saved ? '本机配方' : '雨夜篝火' }}</text><text class="option-note">{{ !config.useMock ? '点击管理' : mix.saved ? '已保存 · 点击管理' : '示例配方 · 点击管理' }}</text></MotionButton>
       </view>
-      <view v-if="!config.useMock && showTimer" class="mixer-track"><label>计划时长（秒）<input v-model="live.seconds" type="number" maxlength="10" /></label></view>
-      <view v-if="!config.useMock && live.manage" class="mixer-track">
+      <view v-if="!config.useMock && showTimer" class="mixer-track option-panel">
+        <label>自动关闭（秒）<input v-model="live.seconds" class="panel-input" type="number" maxlength="10" confirm-type="done" @confirm="showTimer = false" /></label>
+        <button class="panel-action" @tap="showTimer = false">完成</button>
+      </view>
+      <view v-if="!config.useMock && live.manage" class="mixer-track option-panel">
         <MotionButton v-for="p in live.presets" :key="p.id" class="preset" :busy="live.busy" @click="live.choose(p)">{{p.title}}</MotionButton>
-        <input v-model="live.title" placeholder="配方名称" maxlength="80" />
-        <MotionButton class="save" :busy="live.busy" @click="live.save">保存配方</MotionButton>
+        <input class="panel-input" v-model="live.title" placeholder="配方名称" maxlength="80" />
+        <MotionButton class="save panel-action" :busy="live.busy" @click="live.save">保存配方</MotionButton>
         <MotionButton v-if="live.selected" :busy="live.busy" @click="live.selected=undefined; live.title='我的环境音'">另建配方</MotionButton>
       </view>
       <text v-if="live.error" role="alert">{{live.error}}</text><MotionButton v-if="live.error" @click="live.load">重新同步</MotionButton>
@@ -107,6 +118,11 @@ function toggle() {
 .mixer-title { display: block; font-size: 22px; font-weight: 700; line-height: 31px; }
 .mixer-subtitle { display: block; margin-top: 5px; font-size: 12px; color: #BCD5CF; line-height: 20px; }
 .mixer-tracks { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
+.live-tracks { min-height:clamp(200px,33vh,310px); }
+.option-panel { margin-top:12px; color:#d7e9e4; font-size:13px; }
+.panel-input { min-height:42px; margin-top:5px; padding:0 12px; border-radius:12px; background:rgba(7,25,29,.4); color:#fff; }
+.panel-action,.preset { min-height:44px; padding:0 12px; color:#a4e4d7; }
+@media (max-height:680px) { .live-tracks { min-height:0; } }
 .mixer-track { padding: 10px 14px; border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: rgba(255,255,255,.08); }
 .track-header { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .track-icon { display: flex; font-size: 17px; flex-shrink: 0; }.track-name { font-size: 14px; font-weight: 600; flex-shrink: 0; }

@@ -11,7 +11,7 @@ import { useMixerPreviewStore } from '../stores/mixer-preview';
 import { usePreviewPreferences } from '../stores/preview-preferences';
 import type { Course } from '../../../../contracts/models';
 import type { PlayerTransitionState } from '../composables/usePlayerTransition';
-const props = defineProps<{ course?: Pick<Course, 'id' | 'title' | 'coverUrl' | 'totalSeconds'> | null; fromHome?: boolean; sourceLabel?: string; practicePlaying?: boolean; toggleLabel?: string; toggleDisabled?: boolean; embeddedPractice?: boolean; transport?: { playing: boolean; position: number; sleepMinutes: number }; transitionState?: PlayerTransitionState }>();
+const props = defineProps<{ course?: Pick<Course, 'id' | 'title' | 'coverUrl' | 'totalSeconds'> | null; fromHome?: boolean; sourceLabel?: string; practicePlaying?: boolean; toggleLabel?: string; toggleDisabled?: boolean; embeddedPractice?: boolean; sleepControls?: 'transport' | 'summary'; transport?: { playing: boolean; position: number; sleepMinutes: number }; transitionState?: PlayerTransitionState }>();
 const emit = defineEmits<{ (event: 'close' | 'toggle'): void; (event: 'seek' | 'rate' | 'sleep', value: number): void }>();
 const { notice } = useScreenPreview(5);
 const { navigating, navigate } = usePreviewNavigation();
@@ -92,17 +92,17 @@ function back() { previewPlaying.value = false; if (props.transitionState?.nativ
       <text class="player-title">{{ selectedCourse?.title || '星空身体扫描' }}</text>
       <text class="player-subtitle">{{ fromSelection ? selectionLabel : '林涧 · 系列《深度放松》 · 第 5 集' }}</text>
 
-      <view class="player-progress">
+      <view v-if="sleepControls !== 'summary'" class="player-progress">
         <slider class="player-slider" aria-label="播放进度" :disabled="embeddedPractice || !duration || blocked" :block-size="14" :value="sliderValue" @changing="seek($event, false)" @change="seek($event, true)" active-color="#3FB3A3" background-color="rgba(255,255,255,.2)" block-color="#ffffff" />
         <view class="player-times"><text>{{ duration ? timeLabel(elapsed) : '--:--' }}</text><text>{{ duration ? `-${timeLabel(duration - elapsed)}` : '时长待配置' }}</text></view>
       </view>
-      <view class="player-controls">
-        <MotionButton class="player-control shuffle-control" :disabled="embeddedPractice" :class="{ 'control-active': shuffled }" feedback="icon" aria-label="随机播放" :aria-pressed="shuffled ? 'true' : 'false'" data-action="shuffle" :busy="blocked" @click="transport ? stepPreview() : shuffled = !shuffled"><AppIcon asset="fas-shuffle-f2eee4" /><view class="mode-dot" :class="{ 'mode-enabled': shuffled }" /></MotionButton>
-        <MotionButton class="player-control step-control" :disabled="embeddedPractice" feedback="icon" aria-label="上一首" data-action="backward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-backward-step-ffffff" /></MotionButton>
+      <view v-if="sleepControls !== 'summary'" class="player-controls" :class="{ 'sleep-transport': sleepControls }">
+        <MotionButton v-if="!sleepControls" class="player-control shuffle-control" :disabled="embeddedPractice" :class="{ 'control-active': shuffled }" feedback="icon" aria-label="随机播放" :aria-pressed="shuffled ? 'true' : 'false'" data-action="shuffle" :busy="blocked" @click="transport ? stepPreview() : shuffled = !shuffled"><AppIcon asset="fas-shuffle-f2eee4" /><view class="mode-dot" :class="{ 'mode-enabled': shuffled }" /></MotionButton>
+        <MotionButton v-if="!sleepControls" class="player-control step-control" :disabled="embeddedPractice" feedback="icon" aria-label="上一首" data-action="backward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-backward-step-ffffff" /></MotionButton>
         <button v-if="toggleLabel" class="player-toggle" :aria-label="toggleLabel" :aria-pressed="playing" :disabled="toggleDisabled || blocked" @tap="togglePlayback"><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></button>
         <MotionButton v-else class="player-toggle" feedback="icon" :aria-label="transport ? (playing ? '暂停音频' : '播放音频') : '播放状态切换'" :aria-pressed="playing ? 'true' : 'false'" data-action="播放状态切换" :busy="blocked" @click="togglePlayback"><AppIcon :asset="playing ? 'fas-pause-ffffff' : 'fas-play-ffffff'" /></MotionButton>
-        <MotionButton class="player-control step-control" :disabled="embeddedPractice" feedback="icon" aria-label="下一首" data-action="forward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-forward-step-ffffff" /></MotionButton>
-        <MotionButton class="player-control speed-control" :disabled="embeddedPractice" feedback="icon" aria-label="切换倍速" data-action="切换倍速" :busy="blocked" @click="selectOption('speed')"><text>{{ speed }}x</text></MotionButton>
+        <MotionButton v-if="!sleepControls" class="player-control step-control" :disabled="embeddedPractice" feedback="icon" aria-label="下一首" data-action="forward-step" :busy="blocked" @click="stepPreview"><AppIcon asset="fas-forward-step-ffffff" /></MotionButton>
+        <MotionButton v-if="!sleepControls" class="player-control speed-control" :disabled="embeddedPractice" feedback="icon" aria-label="切换倍速" data-action="切换倍速" :busy="blocked" @click="selectOption('speed')"><text>{{ speed }}x</text></MotionButton>
       </view>
       <view v-if="!embeddedPractice" class="player-tools">
         <MotionButton class="player-tool" feedback="icon" aria-label="调整定时" data-action="调整定时" :busy="blocked" @click="selectOption('timer')"><AppIcon asset="fas-stopwatch-a8c5bd" /><text>{{ timerLabel }}</text></MotionButton>
@@ -149,6 +149,7 @@ function back() { previewPlaying.value = false; if (props.transitionState?.nativ
 .player-slider { height: 32px; margin: 0; padding: 0 7px; }
 .player-times { display: flex; justify-content: space-between; color: #BCD5CF; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; }
 .player-controls { display: flex; align-items: center; justify-content: space-between; width: 100%; max-width: 335px; gap: 8px; margin-top: 20px; }
+.player-controls.sleep-transport { justify-content: center; }
 .player-control { display: flex; align-items: center; justify-content: center; position: relative; flex-shrink: 0; width: 44px; height: 48px; color: #fff; font-size: 20px; }
 .step-control { font-size: 25px; }
 .player-toggle { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 72px; height: 72px; border-radius: 50%; background-image: linear-gradient(135deg,#3FB3A3,#6FCABB); font-size: 26px; box-shadow: 0 8px 28px rgba(63,179,163,.25); }

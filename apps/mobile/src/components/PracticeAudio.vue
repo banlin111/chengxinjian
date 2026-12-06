@@ -2,6 +2,7 @@
 import { computed, ref, onBeforeUnmount, watch } from 'vue';
 import type { Agreement, Page, Practice, Meditation, Noise, MixTrack, PracticeStats } from '../../../../contracts/models';
 import PlayerScene from './PlayerScene.vue';
+import AppIcon from './AppIcon.vue';
 import { demoMediaUrl } from '../services/media-origin';
 import { ApiError } from '../services/http';
 import { catalogGet as get, hasSession as session } from '../services/user-session';
@@ -16,6 +17,25 @@ const noises = ref<Noise[]>([]), guide = ref<Meditation>();
 const selected = ref<Preset>(), tracks = ref<MixTrack[]>([]);
 const planned = ref('20'), error = ref(''), busy = ref(false), authenticated = ref(false);
 const agreements = ref<Agreement[]>([]), voices = ref<Voice[]>([]), receipt = ref<Practice | null>(null), daily = ref<PracticeStats>();
+const mixing = computed(() => props.mode === 'mix');
+const finished = computed(() => receipt.value?.status === 'completed');
+const showTracks = ref(false);
+const playing = computed(() => voices.value.some(v => v.playing));
+const position = computed(() => Math.min(props.playTarget.seconds, Math.max(0, ...voices.value.map(v => v.position))));
+const trackNames = computed(() => voices.value.map(v => v.title.replace(/\s*·\s*演示$/, '')).join(' · '));
+const mixSubtitle = computed(() => {
+  if (finished.value) return '本次有效练习 ' + formatDuration(receipt.value!.creditedSeconds);
+  const state = receipt.value?.status === 'paused' ? '已暂停' : playing.value ? '助眠中' : '正在准备';
+  return [state, trackNames.value].filter(Boolean).join(' · ');
+});
+function formatDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60), remainder = seconds % 60;
+  return minutes ? minutes + ' 分钟' + (remainder ? ' ' + remainder + ' 秒' : '') : seconds + ' 秒';
+}
+function returnToMixer() {
+  if (getCurrentPages().length > 1) uni.navigateBack();
+  else uni.redirectTo({ url: '/pages/mixer/index' });
+}
 const ongoing = computed(() => receipt.value && ['active','paused'].includes(receipt.value.status));
 let sound: PracticeSound | null = null, tail = Promise.resolve(), disposed = false;
 function run(work: () => Promise<void>) {
@@ -48,7 +68,7 @@ async function load() {
   authenticated.value = !!session();
   if (authenticated.value) {
     if (props.mode === 'mix') selected.value = await get<Preset>('/me/mix-presets/'+encodeURIComponent(props.playTarget.id));
-    daily.value = await todayStats();
+    if (!mixing.value) daily.value = await todayStats();
   } else {
     selected.value = undefined; daily.value = undefined;
     // #ifdef MP-WEIXIN
@@ -74,8 +94,8 @@ async function preparePlayer() {
 }
 const playerCourse = computed(() => ({
   id: props.playTarget?.id || '',
-  title: guide.value?.title || selected.value?.title || (props.mode === 'mix' ? '环境音混音' : '引导练习'),
-  coverUrl: demoMediaUrl(guide.value?.coverUrl || noises.value.find(n => tracks.value.some(t => t.noiseId === n.id))?.coverUrl || '/static/prototype/4ddf17d53d3d.jpg'),
+  title: finished.value && mixing.value ? '助眠已完成' : guide.value?.title || selected.value?.title || (mixing.value ? '我的环境音' : '引导练习'),
+  coverUrl: mixing.value ? '/static/prototype/6f54511a47d6.jpg' : demoMediaUrl(guide.value?.coverUrl || '/static/prototype/4ddf17d53d3d.jpg'),
   totalSeconds: props.playTarget?.seconds || 0,
 }));
 async function start() {
@@ -101,7 +121,7 @@ async function checkpoint(action:'pause'|'resume'|'finish'|'abandon'|'heartbeat'
   if (action!=='heartbeat' && action!=='resume') sound.pauseNative();
   await sound.checkpoint(action);
   if (action==='resume') { await sound.renew(); sound.playNative(); }
-  if (action!=='heartbeat') daily.value=await todayStats();
+  if (action!=='heartbeat' && !mixing.value) daily.value=await todayStats();
 }
 function sync() {
   void run(async()=>{
@@ -134,8 +154,39 @@ function togglePlayback() {
 }
 </script>
 <template>
-  <PlayerScene embedded-practice @toggle="togglePlayback" :transport="{playing:voices.some(v=>v.playing), position:Math.max(0,...voices.map(v=>v.position)),sleepMinutes:0}" :course="playerCourse" from-home :source-label="mode==='guide'?'引导练习':'环境音混音'" :practice-playing="voices.some(v=>v.playing)">
-    <view class="practice-controls">
+  <PlayerScene embedded-practice from-home :course="playerCourse"
+    :transport="{ playing, position, sleepMinutes: 0 }" :practice-playing="playing"
+    :source-label="mixing ? mixSubtitle : '引导练习'" :sleep-controls="mixing ? (ongoing ? 'transport' : 'summary') : undefined"
+    :toggle-label="mixing ? (receipt?.status === 'paused' ? '继续助眠' : '暂停助眠') : undefined"
+    :toggle-disabled="busy || !ongoing" @toggle="togglePlayback">
+    <view v-if="mixing" class="sleep-actions">
+      <view v-if="error" role="alert" class="sleep-message"><text>{{ error }}</text><button @tap="sync" :disabled="busy">重试</button></view>
+      <view v-if="!authenticated && !busy" class="sleep-message">
+        <text v-for="a in agreements" :key="a.type">{{ a.title }} · {{ a.content }}</text>
+        <button v-if="agreements.length === 2" @tap="login">同意以上协议并微信登录</button>
+        <text v-else>请在微信小程序登录后练习</text>
+      </view>
+      <view v-if="ongoing" class="sleep-tools">
+        <button class="sleep-tool track-settings" @tap="showTracks = true" aria-label="混音设置"><AppIcon asset="fas-music-a8c5bd" /><text>混音设置</text></button>
+        <button class="sleep-tool finish" :disabled="busy" @tap="run(() => checkpoint('finish'))"><AppIcon asset="fas-check-3fb3a3" /><text>结束助眠</text></button>
+      </view>
+      <button v-if="finished" class="sleep-return" @tap="returnToMixer">返回选音</button>
+      <view v-if="showTracks && ongoing" class="sound-overlay">
+        <view class="sound-scrim" @tap="showTracks = false" />
+        <view class="sound-panel" role="dialog" aria-label="混音设置">
+          <view class="sound-heading"><text>混音设置</text><button @tap="showTracks = false">收起</button></view>
+          <view v-for="v in voices" :key="v.id" class="sound-row">
+            <text>{{ v.title }}</text>
+            <text v-if="v.stopped" class="sound-stopped">已停止</text>
+            <template v-else>
+              <button :disabled="busy || receipt?.status !== 'active'" @tap="run(() => sound!.toggle(v.id,false))">{{ v.muted ? '取消静音' : '静音' }}</button>
+              <button :disabled="busy || receipt?.status !== 'active'" @tap="run(() => sound!.toggle(v.id,true))">停止此轨</button>
+            </template>
+          </view>
+        </view>
+      </view>
+    </view>
+    <view v-else class="practice-controls">
       <text v-if="error" role="alert">{{ error }}</text><button v-if="error" :disabled="busy" @click="sync">重新同步</button>
       <view v-if="!authenticated && !busy"><text v-for="a in agreements" :key="a.type">{{a.title}} · {{a.content}}</text>
         <button v-if="agreements.length===2" @click="login">同意以上协议并微信登录</button><text v-else>请在微信小程序登录后练习</text></view>
@@ -155,4 +206,15 @@ function togglePlayback() {
 </template>
 <style scoped>
 .practice-controls {width:100%;max-width:335px;text-align:center;color:#c8e3db}.practice-controls text{display:block;margin:10px 0}.practice-controls button{margin:10px auto;padding:4px 16px;border-radius:14px;background:#a9dcc9;color:#123c33;font-size:15px}
+.sleep-actions { width:100%; max-width:335px; text-align:center; color:#bcd5cf; }
+.sleep-tools { display:flex; justify-content:center; gap:34px; margin-top:22px; }
+.sleep-tool { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:52px; min-width:64px; font-size:19px; color:#bcd5cf; }
+.sleep-tool text { font-size:12px; }
+.sleep-return { margin:30px auto 0; min-width:164px; padding:13px 28px; border-radius:28px; background:linear-gradient(105deg,#3fb3a3,#6fcabb); color:#102d2a; font-weight:600; }
+.sleep-message { margin:18px 0; }.sleep-message text { display:block; }.sleep-message button { padding:10px; color:#9ae0d4; }
+.sound-overlay,.sound-scrim { position:fixed; inset:0; z-index:65; }.sound-scrim { background:rgba(5,18,22,.55); }
+.sound-panel { position:absolute; z-index:66; bottom:0; left:0; right:0; max-height:65vh; overflow:auto; padding:18px 22px max(22px,env(safe-area-inset-bottom)); border-radius:24px 24px 0 0; background:#193632; text-align:left; }
+.sound-heading,.sound-row { display:flex; gap:10px; align-items:center; justify-content:space-between; }
+.sound-heading { color:#fff; font-size:18px; font-weight:600; }.sound-row { min-height:54px; border-top:1px solid rgba(255,255,255,.1); }
+.sound-row > text:first-child { flex:1; }.sound-panel button { min-height:44px; font-size:13px; color:#9bdfd4; }.sound-panel button[disabled],.sound-stopped { color:#a0afa9; }
 </style>
