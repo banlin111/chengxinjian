@@ -57,3 +57,17 @@
 **课节完成状态尚待验收。** 真机视频播放到了片尾。体验库中的事件回执依次为（位置秒数，有效秒数）`(13,13)`、`(19,19)`、`(20,19)`，完成标志为 `false`。重入后仍得到 `(20,19)`，课节完成标签尚未通过本机验证。前后端复核入口分别为联调分支的 `apps/mobile/src/pages/lesson-player/index.vue`（`tick/report/pause/ended`）和后端 `LessonPlayback.lessonCredit`。沿用 `POST /api/v1/playbacks/{id}/events`，重点比对 iOS 尾段的 `kind`、`sequence`、`positionSeconds`、`playedDeltaSeconds` 和双方保留的不足一秒余量。本次为成功业务回执，没有 HTTP 错误。验收应使用一次从头到尾的正常播放，并验证暂停、续播、拖动情况下按真实播放时长计入；达到 20 个有效秒时应回传 `completed=true` 并显示“重新学习”。服务端保留了实测结果。
 
 本批部署和打包代码为 `f76065c7c161b4fe015b8d6d11a3b2820af6f322`。对应 [GitHub Actions](https://github.com/banlin111/chengxinjian/actions/runs/47599606773) 的 contracts 与 backend 两个任务均已通过。云机固化并再次运行同一提交的素材对账脚本，已发布记录校验通过。
+
+### 登录后打卡专项复测 · 10:53（上海）
+
+| 验收项 | 证据级别 | 结果 |
+| --- | --- | --- |
+| ① 代码与覆盖 | 本次实测 | 复核已上传联调提交 `09cf77d`。首页“去打卡”绑定练习页导航，练习页读取本周统计。该构建前台尚未调用 `POST /checkins`。 |
+| ② 自动测试 | 本次实测 | 本地隔离库重新运行 `PracticeIntegrationTest`，15 项通过。使用 12 秒测试规则的用例覆盖达标、未达标、同日并发、跨日重试、连续及断签，成功回执的奖励列表为空。 |
+| ③ 真实微信联调 | 本次实测 | 微信开发者工具使用体验账号，`GET /me` 成功。使用同一账号当天已完成的练习 ID 和同一个幂等键，通过公网提交打卡两次，均为 HTTP 503、`PRACTICE_RULE_UNCONFIGURED`、“打卡规则待确认”。 |
+| ④ 隔离云机与 SSH | 本次实测 | 体验库只读核对。上海 12 月 6 日有 3 次已完成练习、51 个有效秒、0 条打卡记录和 0 条成功打卡请求记录。 |
+| ⑤ 公网 HTTPS | 本次实测 | 启动接口返回 `checkinSeconds=0`、空 `ruleVersion`。月历在提交前后均为 `checkedInToday=false`；当日不在月历日期列表；首页状态同为未打卡，连续天数为零。 |
+| ⑥ 微信真机 | 本次实测 | iPhone 体验版 `0.1.1206` 的首页显示“今日还未打卡”。从底部练习标签进入后显示“连续打卡 0 天”，当天无勾选。本次镜像点击首页“去打卡”未观察到跳转；公网 POST 的回执由开发者工具独立取得。 |
+| ⑦ 上线验收 | 尚待验证 | 登录后成功打卡、重复打卡仅保留一条，以及首页和日历同步刷新，仍需在启用已确认规则的体验版真机验收。 |
+
+甲方产品对接人需确认体验环境按上海自然日累计多少有效练习时间算达标。后端已有独立时长阈值和规则版本，奖励可继续关闭。前端对接位置为联调分支的 `apps/mobile/src/pages/practice/index.vue` 和现有练习完成界面。用本人 `practiceSessionId` 调用 `POST /api/v1/checkins`，提供 UUID 格式的 `Idempotency-Key`，同一请求重试复用。规则未启用应提示 503 / `PRACTICE_RULE_UNCONFIGURED`，未达标应提示 409 / `CHECKIN_NOT_ELIGIBLE`。成功后按回执更新当天状态，复核首页、周记录和月历。
