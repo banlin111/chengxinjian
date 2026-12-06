@@ -21,11 +21,15 @@ const mixing = computed(() => props.mode === 'mix');
 const finished = computed(() => receipt.value?.status === 'completed');
 const showTracks = ref(false);
 const playing = computed(() => voices.value.some(v => v.playing));
-const position = computed(() => Math.min(props.playTarget.seconds, Math.max(0, ...voices.value.map(v => v.position))));
+const mixPosition = ref(0);
+const position = computed(() => mixing.value ? mixPosition.value : Math.min(props.playTarget.seconds, Math.max(0, ...voices.value.map(v => v.position))));
 const trackNames = computed(() => voices.value.map(v => v.title.replace(/\s*·\s*演示$/, '')).join(' · '));
 const mixSubtitle = computed(() => {
   if (finished.value) return '本次有效练习 ' + formatDuration(receipt.value!.creditedSeconds);
-  const state = receipt.value?.status === 'paused' ? '已暂停' : playing.value ? '助眠中' : '正在准备';
+  let state = '正在准备';
+  if (receipt.value?.status === 'paused') state = '已暂停';
+  else if (playing.value) state = '助眠中';
+  else if (voices.value.length && voices.value.every(v => v.muted || v.stopped)) state = '静音中';
   return [state, trackNames.value].filter(Boolean).join(' · ');
 });
 function formatDuration(seconds: number) {
@@ -106,7 +110,11 @@ async function start() {
   if (mix && !tracks.value.some(t=>t.volume>0)) throw Error('请至少开启一条音轨');
   if (!mix && !guide.value) throw Error('请先选择引导音频');
   sound?.dispose();
-  sound=new PracticeSound((v,r)=>{voices.value=v;receipt.value=r;},message=>{error.value=message;},props.mode==='guide' && background.value, playing=>{
+  sound=new PracticeSound((v,r)=>{
+    voices.value = v;
+    receipt.value = r;
+    if (mixing.value) mixPosition.value = sound?.mixPosition || 0;
+  },message=>{error.value=message;},props.mode==='guide' && background.value, playing=>{
     if (!busy.value && !disposed && ((playing && sound?.status==='paused') || (!playing && sound?.status==='active'))) {
       void run(()=>checkpoint(playing?'resume':'pause'));
     }
@@ -136,8 +144,17 @@ function sync() {
 const ticker=setInterval(()=>{
   if (busy.value || error.value || (!props.visible && !sound?.background) || !sound || sound.status!=='active') return;
   const audible=voices.value.filter(v=>!v.muted && !v.stopped);
-  if (audible.length && audible.every(v=>v.position >= receipt.value!.plannedSeconds || (!v.playing && v.position>0 && v.position >= (guide.value?.durationSeconds || noises.value.find(n=>n.id===v.id)?.durationSeconds || Infinity)))) {
-    void run(()=>checkpoint('finish'));
+  const plannedSeconds = receipt.value!.plannedSeconds;
+  const ended = audible.length > 0 && audible.every(v => !v.playing && v.position > 0 &&
+    v.position >= (guide.value?.durationSeconds || noises.value.find(n => n.id === v.id)?.durationSeconds || Infinity));
+  if (ended || (!mixing.value && audible.length && audible.every(v => v.position >= plannedSeconds))) {
+    void run(() => checkpoint('finish'));
+  } else if (mixing.value && sound.mixPosition >= plannedSeconds) {
+    void run(async () => {
+      await checkpoint('heartbeat');
+      if (receipt.value!.creditedSeconds >= plannedSeconds) await checkpoint('finish');
+      else await sound?.renew();
+    });
   } else if (sound.due) void run(async()=>{await checkpoint('heartbeat');await sound?.renew();});
 },200);
 watch(()=>[props.visible,props.guideId],()=>{
@@ -155,7 +172,7 @@ function togglePlayback() {
 </script>
 <template>
   <PlayerScene embedded-practice from-home :course="playerCourse"
-    :transport="{ playing, position, sleepMinutes: 0 }" :practice-playing="playing"
+    :transport="{ playing: mixing ? receipt?.status === 'active' : playing, position, sleepMinutes: 0 }" :practice-playing="playing"
     :source-label="mixing ? mixSubtitle : '引导练习'" :sleep-controls="mixing ? (ongoing ? 'transport' : 'summary') : undefined"
     :toggle-label="mixing ? (receipt?.status === 'paused' ? '继续助眠' : '暂停助眠') : undefined"
     :toggle-disabled="busy || !ongoing" @toggle="togglePlayback">
@@ -178,9 +195,10 @@ function togglePlayback() {
           <view v-for="v in voices" :key="v.id" class="sound-row">
             <text>{{ v.title }}</text>
             <text v-if="v.stopped" class="sound-stopped">已停止</text>
+            <text v-else-if="receipt?.status === 'paused'" class="sound-stopped">{{ v.muted ? '已静音' : '音量 ' + Math.round(v.volume * 100) + '%' }}</text>
             <template v-else>
-              <button :disabled="busy || receipt?.status !== 'active'" @tap="run(() => sound!.toggle(v.id,false))">{{ v.muted ? '取消静音' : '静音' }}</button>
-              <button :disabled="busy || receipt?.status !== 'active'" @tap="run(() => sound!.toggle(v.id,true))">停止此轨</button>
+              <button :disabled="busy" @tap="run(() => sound!.toggle(v.id,false))">{{ v.muted ? '取消静音' : '静音' }}</button>
+              <button :disabled="busy" @tap="run(() => sound!.toggle(v.id,true))">停止此轨</button>
             </template>
           </view>
         </view>

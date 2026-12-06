@@ -1,4 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
+import { mixProgress } from '../src/services/mix-progress';
+
+test('sleep timer excludes pause time and counts overlapping tracks once', () => {
+  // Both native players crossed four integer positions in three seconds after resume.
+  expect(mixProgress(16, 20, 59200, 62500, [4, 4])).toBe(19);
+  expect(mixProgress(16, 20, 59200, 63500, [5, 4])).toBe(20);
+  expect(mixProgress(16, 20, 59200, 60500, [0, 0])).toBe(16);
+  expect(mixProgress(16, 20, 59200, 65500, [1, 2])).toBe(18);
+});
+
 async function volume(page: Page, track: string, percent: number) {
   const slider = page.locator(`[data-track="${track}"] .uni-slider-handle-wrapper`);
   const box = (await slider.boundingBox())!;

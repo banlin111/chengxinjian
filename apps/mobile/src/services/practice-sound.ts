@@ -3,6 +3,7 @@ import { operationId, platform, playbackPost } from './course-session';
 import { ApiError } from './http';
 import { practiceWrite as request } from './user-session';
 import { guidedBackground } from './guided-background';
+import { mixProgress } from './mix-progress';
 import { demoMediaUrl } from './media-origin';
 
 export type SoundPlan = { kind: 'guided' | 'noise'; plannedSeconds: number; tracks: MixTrack[]; meditationId?: string; mixPresetId?: string };
@@ -58,6 +59,13 @@ export class PracticeSound {
     }
   }
   get status() { return this.practice?.status; }
+  get mixPosition() {
+    const session = this.practice;
+    if (!session || session.status !== 'active') return session?.creditedSeconds || 0;
+    const advances = this.channels.filter(c => !c.view.muted && !c.view.stopped)
+      .map(c => Math.floor(c.view.position) - c.acknowledged);
+    return mixProgress(session.creditedSeconds, session.plannedSeconds, this.lastEvent, Date.now(), advances);
+  }
   get retryNeeded() { return this.pending !== null; }
   get due() { return Date.now() - this.lastEvent >= 20000; }
   playNative() {
