@@ -47,3 +47,13 @@
 在联调提交的 `apps/mobile` 下，设置 `VITE_USE_MOCK=false`、`VITE_DEMO_MODULES=false`、`VITE_API_BASE_URL=https://api.chengxinjian.com/api/v1` 再执行 `uni build -p mp-weixin --mode wechat-release --outDir <新构建目录>`。对新构建执行 `python3 infra/client-trial/prepare-wechat-package.py <新构建目录>`（需要 Pillow），再以 `node apps/mobile/scripts/check-mp-components.cjs <新构建目录>` 检查组件。上传包启用压缩，排除开发样片目录，并对较大的 JPEG 重新编码以符合微信主包大小限制。图片尺寸和引用路径均保留。平台体验码指向当前选中的体验版本，将来切换版本需再核对版本号。
 
 云机先完成体验库备份及临时库恢复，再用同一仓库结构运行 `python3 infra/client-trial/sync-demo.py`。该脚本复核联调目录、批准状态和固定文件，使用体验库自己的禁用审计账号幂等写入清单及热搜词。课程、封面、音轨的来源、许可及摘要分别见[课程清单](staging-flower-course-2026-12-02.md)和[三段音频清单](staging-practice-audio-assets.md)。联调库中个人数据独立保留。同步时两套环境的公告、公共混音预设和会员计划均为空。
+
+### iPhone 微信体验版回访
+
+12 月 6 日 10:42–10:49（上海），项目方用 iPhone 扫上述体验码并将手机锁屏。通过 iPhone 镜像实测，首页显示花朵封面、《花间静观》和“颂钵呼吸 · 演示”。从底部“课程”进入《花间静观》，打开“01 观察一朵花打开”，看到花朵展开及片尾字幕。返回目录后课节标签更新为“继续学习”。本次手机沿用现有登录态。
+
+从底部“冥想”进入“助眠专区”，添加细雨和溪流，真机将溪流由 50% 调至 35%，细雨保留 50%。启动 20 秒练习后，播放器同时列出两条“播放中”的轨道；自动结束后显示“已完成 · 已计入 20 秒”。同一会话在体验库状态为 `completed`，计划 20 秒、有效 20 秒、关联 2 条音轨、两轨各自上报的时长相加为 39 秒。上海当日统计由 28 秒、2 次更新为 48 秒、3 次。这次观察覆盖前台进度、事件与计时，手机锁屏后的声音输出尚待验证。
+
+**课节完成状态尚待验收。** 真机视频播放到了片尾。体验库中的事件回执依次为（位置秒数，有效秒数）`(13,13)`、`(19,19)`、`(20,19)`，完成标志为 `false`。重入后仍得到 `(20,19)`，课节完成标签尚未通过本机验证。前后端复核入口分别为联调分支的 `apps/mobile/src/pages/lesson-player/index.vue`（`tick/report/pause/ended`）和后端 `LessonPlayback.lessonCredit`。沿用 `POST /api/v1/playbacks/{id}/events`，重点比对 iOS 尾段的 `kind`、`sequence`、`positionSeconds`、`playedDeltaSeconds` 和双方保留的不足一秒余量。本次为成功业务回执，没有 HTTP 错误。验收应使用一次从头到尾的正常播放，并验证暂停、续播、拖动情况下按真实播放时长计入；达到 20 个有效秒时应回传 `completed=true` 并显示“重新学习”。服务端保留了实测结果。
+
+本批部署和打包代码为 `f76065c7c161b4fe015b8d6d11a3b2820af6f322`。对应 [GitHub Actions](https://github.com/banlin111/chengxinjian/actions/runs/47599606773) 的 contracts 与 backend 两个任务均已通过。云机固化并再次运行同一提交的素材对账脚本，已发布记录校验通过。
