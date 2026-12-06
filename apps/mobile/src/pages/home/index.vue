@@ -257,12 +257,12 @@ onPullDownRefresh(async () => { try { await reload(); } finally { uni.stopPullDo
         </scroll-view>
       </view>
 
-      <view v-if="!home.checkedInToday" class="checkin-card">
+      <view v-if="!config.useMock || !home.checkedInToday" class="checkin-card">
         <view class="checkin-copy">
-          <text class="checkin-title">今日还未打卡 <text v-if="home.streakDays" class="gold">连续 {{ home.streakDays }} 天</text></text>
-          <text class="checkin-sub">{{ config.useMock ? '再练 1 天解锁 7 天徽章 + 200 积分' : '从一次安静的练习开始' }}</text>
+          <text class="checkin-title">{{ home.checkedInToday ? '今日已打卡' : '今日还未打卡' }} <text v-if="home.streakDays" class="gold">连续 {{ home.streakDays }} 天</text></text>
+          <text class="checkin-sub">{{ config.useMock ? '再练 1 天解锁 7 天徽章 + 200 积分' : home.checkedInToday ? '已记录在本周打卡日历' : '从一次安静的练习开始' }}</text>
         </view>
-        <MotionButton class="checkin-button" :disabled="navigating" @click="open('practice')">去打卡</MotionButton>
+        <MotionButton class="checkin-button" :disabled="navigating" @click="open('practice')">{{ home.checkedInToday ? '查看记录' : '去打卡' }}</MotionButton>
       </view>
     </view>
     <PlayerScene v-if="nativePlayerOpen || expansion" :transition-state="{ expansion, expanded, frameStyle, coverStyle, backgroundStyle, nativeOpen: nativePlayerOpen, ready: nativePlayerReady, course: playerPreview.course, sourceLabel: '首页精选' }" @close="closeNativePlayer" />

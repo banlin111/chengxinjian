@@ -6,29 +6,68 @@ import { onShow, onHide } from '@dcloudio/uni-app';
 import { config } from '../../config';
 import { hasSession, catalogGet } from '../../services/user-session';
 import TimerPractice from '../../components/TimerPractice.vue';
-import { todayStats, timerPresentation } from '../../services/timer-practice';
+import { latestPractice, submitCheckin, todayStats, timerPresentation } from '../../services/timer-practice';
+import { loadBootstrap, operationId } from '../../services/course-session';
 import type { PracticeStats } from '../../../../../contracts/models';
 
 const daily = ref<PracticeStats | null>(null);
 const monday = ref(0);
 const week = ref<PracticeStats | null>(null);
 const calendarError = ref(false);
+const eligibleSession = ref('');
+const threshold = ref(0);
+const submitting = ref(false);
+const checkedToday = computed(() => !!daily.value?.daily.some(day => day.date === daily.value?.from && day.checkedIn));
+const calendarCaption = computed(() => {
+  if (config.useMock) return '再坚持 1 天解锁 7 天徽章';
+  if (checkedToday.value) return '今日已打卡';
+  if (!daily.value) return '登录后查看打卡记录';
+  return threshold.value ? `今日有效练习 ${daily.value.totalSeconds} / ${threshold.value} 秒` : '本周打卡记录';
+});
+let pending: { day: string; session: string; key: string } | undefined;
 let readVersion = 0;
 async function readCalendar() {
   const version = ++readVersion;
   daily.value = week.value = null;
+  eligibleSession.value = '';
   calendarError.value = false;
   if (config.useMock || !hasSession()) return;
   try {
-    const stats = await todayStats();
+    let ruleSeconds = Promise.resolve(0);
+    // #ifdef MP-WEIXIN
+    ruleSeconds = loadBootstrap().then(result => result.practiceRules.checkinSeconds).catch(() => 0);
+    // #endif
+    const [stats, latest, seconds] = await Promise.all([todayStats(), latestPractice(), ruleSeconds]);
     if (version !== readVersion) return;
     daily.value = stats;
+    eligibleSession.value = latest?.checkinEligible ? latest.id : '';
+    threshold.value = seconds;
     const day = new Date(stats.from + 'T00:00:00Z');
     monday.value = day.getTime() - ((day.getUTCDay() + 6) % 7) * 86400000;
     const from = new Date(monday.value).toISOString().slice(0, 10);
     const result = await catalogGet<PracticeStats>('/me/practice/stats?from=' + from + '&to=' + stats.from);
     if (version === readVersion) week.value = result;
   } catch { if (version === readVersion) calendarError.value = true; }
+}
+async function checkIn() {
+  const session = eligibleSession.value;
+  const day = daily.value?.from;
+  if (submitting.value || checkedToday.value || !session || !day) return;
+  submitting.value = true;
+  try {
+    if (!pending || pending.day !== day || pending.session !== session) {
+      pending = { day, session, key: operationId() };
+    }
+    const receipt = await submitCheckin(session, pending.key);
+    pending = undefined;
+    uni.showToast({ title: receipt.alreadyCheckedIn ? '今日已打卡' : '打卡成功', icon: 'success' });
+    await readCalendar();
+  } catch (error) {
+    uni.showToast({ title: error instanceof Error ? error.message : '打卡失败，请重试', icon: 'none' });
+    await readCalendar();
+  } finally {
+    submitting.value = false;
+  }
 }
 onShow(readCalendar);
 const days = computed(() => Array.from('一二三四五六日', (label, i) => {
@@ -74,7 +113,8 @@ function startPractice() {
 <view class="u-absolute u--bottom-10 u--left-10 u-w-32 u-h-32 u-rounded-full u-bg-jade_20 u-blur-2xl"></view>
 <view class="u-text-_11px_ u-text-sage">连续打卡</view>
 <view class="u-mt-1"><text class="u-text-_44px_ u-font-bold u-leading-none">{{ config.useMock ? 6 : daily?.streakDays ?? '—' }}</text><text class="u-text-_14px_ u-text-sage u-ml-1">天</text></view>
-<view class="u-text-_11px_ u-text-gold u-mt-2"><AppIcon asset="fas-fire-e9c08a" class=""></AppIcon> {{ config.useMock ? '再坚持 1 天解锁 7 天徽章' : daily ? '本周打卡记录' : '登录后查看打卡记录' }}</view>
+<MotionButton v-if="!config.useMock && eligibleSession && !checkedToday" class="legacy-action action-link u-text-_11px_ u-text-gold u-mt-2" feedback="link" aria-label="今日打卡" :busy="submitting" @click="checkIn"><AppIcon asset="fas-fire-e9c08a" /> {{ submitting ? '正在打卡…' : '今日打卡' }}</MotionButton>
+<view v-else class="u-text-_11px_ u-text-gold u-mt-2"><AppIcon asset="fas-fire-e9c08a" /> {{ calendarCaption }}</view>
 
 <view class="u-flex u-justify-between u-mt-4 u-px-1">
 <view v-for="day in days" :key="day.label" class="u-flex u-flex-col u-items-center u-gap-1">

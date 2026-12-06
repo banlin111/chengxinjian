@@ -1,4 +1,4 @@
-import type { Page, Practice, PracticeEvent, PracticeStart, PracticeStats, User } from '../../../../contracts/models';
+import type { Checkin, Page, Practice, PracticeEvent, PracticeStart, PracticeStats, User } from '../../../../contracts/models';
 import { config } from '../config';
 import { operationId } from './course-session';
 import { ApiError } from './http';
@@ -55,6 +55,14 @@ export async function timerAccount() {
 export function timerHistory(page: number) {
   return get<Page<Practice>>('/me/practice/sessions?pageSize=10&page=' + page);
 }
+export function latestPractice() {
+  return get<Page<Practice>>('/me/practice/sessions?page=1&pageSize=1').then(page => page.items[0]);
+}
+
+export function submitCheckin(practiceSessionId: string, key: string) {
+  return request<Checkin>('POST', '/checkins', { practiceSessionId }, key);
+}
+
 export function todayStats() {
   const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
   return get<PracticeStats>('/me/practice/stats?from=' + day + '&to=' + day);
