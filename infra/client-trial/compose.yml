@@ -35,8 +35,15 @@ services:
       DB_PASSWORD: ${TRIAL_DB_PASSWORD:?}
       WX_APP_ID: ${WX_APP_ID:?}
       WX_APP_SECRET: ${WX_APP_SECRET:?}
+      APP_DEMO_COURSE_ENABLED: "true"
+      APP_DEMO_AUDIO_ENABLED: "true"
       MEDIA_PUBLIC_ORIGIN: https://api.chengxinjian.com
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=55 -Djava.awt.headless=true
+    volumes:
+      - /var/lib/cxj/course-demo/flower-observation/course.mp4:/run/cxj-course-demo/course.mp4:ro
+      - /var/lib/cxj/practice-demo/swale.mp3:/run/cxj-practice-demo/swale.mp3:ro
+      - /var/lib/cxj/practice-demo/rain.mp3:/run/cxj-practice-demo/rain.mp3:ro
+      - /var/lib/cxj/practice-demo/breath.mp3:/run/cxj-practice-demo/breath.mp3:ro
     ports: ["127.0.0.1:18180:8080"]
   gateway:
     image: nginx:1.30.0-alpine

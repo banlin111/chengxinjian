@@ -29,7 +29,29 @@ def checked_file(path, expected, expected_size):
     return data
 
 
-def statement(cover, operator, publish):
+def owner_guard_sql(guard_table, client_trial):
+    if client_trial:
+        # This principal records ownership only. It cannot log in or administer the app.
+        return f"""
+INSERT INTO {guard_table} SELECT DATABASE()='cxj_client_trial';
+SET @owner='ee4ad1ca-8d90-4053-8dcd-921ead0e68e5';
+INSERT INTO admin_account(id,username,display_name,password_hash,enabled,data_scope,created_at,updated_at)
+ SELECT @owner,'trial_media_import','体验素材导入','!',FALSE,'none',@now,@now
+ WHERE NOT EXISTS (SELECT 1 FROM admin_account WHERE id=@owner);
+INSERT INTO {guard_table} SELECT COUNT(*)=1 FROM admin_account WHERE id=@owner
+ AND username='trial_media_import' AND enabled=FALSE AND password_hash='!' AND data_scope='none'
+ AND NOT EXISTS(SELECT 1 FROM admin_account_role WHERE account_id=@owner);
+"""
+    return f"""SELECT id INTO @owner FROM admin_account
+ WHERE username='cxj_staging_owner' AND enabled AND data_scope='all' FOR UPDATE;
+INSERT INTO {guard_table} SELECT COUNT(DISTINCT p.permission_code)=2 FROM admin_account_role r
+ JOIN admin_role_permission p ON r.role_id=p.role_id
+ WHERE r.account_id=@owner AND p.permission_code IN ('content:write','moderation:review');
+"""
+
+
+def statement(cover, operator, publish, client_trial=False):
+    owner_guard = owner_guard_sql("import_guard", client_trial)
     # All identifiers, keys and metadata are fixed for this single import.
     # The reason is hex encoded to pass the SSH actor name as data.
     reason = ('SSH operations import; operator=' + operator + '; CC0 demo manifest; no Web login').encode().hex()
@@ -43,11 +65,7 @@ SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 START TRANSACTION;
 {params}
 SET @now=UTC_TIMESTAMP(6), @owner=NULL;
-SELECT id INTO @owner FROM admin_account
- WHERE username='cxj_staging_owner' AND enabled AND data_scope='all' FOR UPDATE;
-INSERT INTO import_guard SELECT COUNT(DISTINCT p.permission_code)=2 FROM admin_account_role r
- JOIN admin_role_permission p ON r.role_id=p.role_id
- WHERE r.account_id=@owner AND p.permission_code IN ('content:write','moderation:review');
+{owner_guard}
 SET @fresh=NOT EXISTS(SELECT 1 FROM audit_log WHERE action='staging.ssh.flower.publish' AND target_id=@course);
 -- A pre-existing course with this title, archived or otherwise, must be reconciled manually.
 INSERT INTO import_guard SELECT NOT EXISTS(SELECT 1 FROM content_course WHERE title='花间静观' AND (@fresh OR id<>@course));

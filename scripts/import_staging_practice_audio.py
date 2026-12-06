@@ -7,7 +7,7 @@ from pathlib import Path
 import pwd
 import subprocess
 import uuid
-from import_staging_flower import IDS, checked_file
+from import_staging_flower import IDS, checked_file, owner_guard_sql
 
 ROOT = Path('/var/lib/cxj/practice-demo')
 MOUNT = '/run/cxj-practice-demo/'
@@ -42,7 +42,8 @@ def verify():
         subprocess.run(app + ['ffmpeg','-nostdin','-v','error','-xerror','-i',path,'-f','null','-'], check=True, timeout=30)
 
 
-def statement(actor, publish):
+def statement(actor, publish, client_trial=False):
+    owner_guard = owner_guard_sql("guard", client_trial)
     reason = ('Fixed three demo clips; listening accepted by project owner 2026-12-02; SSH operator=' + actor).encode().hex()
     lines = [f"""
 SET NAMES utf8mb4;
@@ -51,9 +52,7 @@ INSERT INTO guard VALUES(GET_LOCK('cxj_staging_audio_three',10));
 SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 START TRANSACTION;
 SET @now=UTC_TIMESTAMP(6), @owner=NULL, @req=UUID(), @cover='{IDS["cover"]}';
-SELECT id INTO @owner FROM admin_account WHERE username='cxj_staging_owner' AND enabled AND data_scope='all' FOR UPDATE;
-INSERT INTO guard SELECT COUNT(DISTINCT p.permission_code)=2 FROM admin_account_role r JOIN admin_role_permission p ON r.role_id=p.role_id
- WHERE r.account_id=@owner AND p.permission_code IN ('content:write','moderation:review');
+{owner_guard}
 INSERT INTO guard SELECT COUNT(*)=1 FROM media_asset WHERE id=@cover AND purpose='cover' AND review_status='approved' AND status='ready' AND public_url IS NOT NULL;
 SET @fresh=NOT EXISTS(SELECT 1 FROM audit_log WHERE action='staging.ssh.audio.publish' AND target_id='{fixed_id("breath")}');
 """]

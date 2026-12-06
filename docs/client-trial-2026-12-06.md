@@ -29,3 +29,21 @@
 云机使用 `/opt/cxj-client-trial` 部署目录，运行本目录对应的 `infra/client-trial/compose.yml` 与 `nginx.conf`。Compose 从仅 root 可读的 `/etc/cxj-client-trial/service.env` 读取独立数据库口令及该小程序服务端微信配置。环境变量名见 Compose 文件。MySQL 仅监听容器网络，Java 服务映射到宿主回环端口 18180。公网 443 提供小程序接口，80 仅提供 ACME HTTP-01 验证。Certbot 的 deploy hook 使用 `infra/client-trial/reload-certificate.sh`。初始备份存放于云机 `/var/backups/cxj-client-trial`。
 
 体验协议安装使用 `infra/client-trial/install-agreements.py`，从仓库文件读取对应版本。重建时先启动独立 MySQL 并完成既有 V24 迁移，再安装文本，最后按体验 Compose 配置启动应用。脚本校验部署目标、文案摘要及测试标记，发现同版本文案变更即回滚。后续修订应另发版本，保留既有同意记录。
+
+## 微信体验版 0.1.1206 · 开发进度同步
+
+| 验收项 | 证据级别 | 结果 |
+| --- | --- | --- |
+| ① 代码与覆盖 | 本次实测 | 联调前端 `09cf77d` 包含界面及接口基准 `codex/frontend-mock@d00e10f`。体验包直接从此联调提交构建。Java 与原联调栈使用同一镜像 `43aedd4`；独立体验网关补齐已实现的用户 API 及审核素材读取。 |
+| ② 自动测试 | 本次实测 | 前端类型检查通过，微信包通过 29 个页面、11 个原生组件路径检查。后端工具的 10 个单元测试通过。两次对账后，体验目录保持一课一节、一条引导和两条白噪音。 |
+| ③ 真实第三方开发联调 | 本次实测 | 微信官方开发者工具上传 `0.1.1206` 成功，平台回执 2,016,589 字节。项目方在公众平台版本管理确认该版本已标记为体验版。微信签发 600 × 600 的体验版小程序码，入口为 `pages/home/index`，环境为 `trial`。 |
+| ④ 隔离云机及 SSH | 本次实测 | 腾讯云独立体验库 V24。同步前后分别备份并在临时库恢复，均核对到迁移成功和 1 个既有体验用户。联调和体验 Java 镜像 ID 均为 `sha256:d5b76b964a355d79f585742fa20fccb8f86571626e1e1e95f008111471d252df`。四份已审核媒体逐文件只读挂载；本批使用既有磁盘。 |
+| ⑤ 公网 HTTPS | 本次实测 | 首页推荐《花间静观》，JPEG 封面 51,049 字节且 SHA-256 与清单一致；目录显示颂钵呼吸、细雨、溪流，热搜返回“花间静观”“颂钵呼吸”。用微信开发者工具中的体验登录身份从公网逐个申请四份媒体的播放票据，四次字节范围请求均返回 206 和 32 字节，四张改动过的票据均返回 404。管理端和健康端点经公网访问返回 404。 |
+| ⑥ 正式前端及微信真机 | 本次实测 / 历史证据 | 本次上传的构建在微信开发者工具从公网显示首页推荐《花间静观》。项目方确认 iPhone 扫体验码进入首页。此前 iPhone 开发预览已实测两份体验协议及微信登录，见上节。 |
+| ⑦ 上线验收 | 尚待验证 | 本批交付甲方小范围体验。公开发行所需的正式协议、内容授权、支付及物流、真机锁屏播放及全业务验收仍待验证。 |
+
+### 重建与资源核对
+
+在联调提交的 `apps/mobile` 下，设置 `VITE_USE_MOCK=false`、`VITE_DEMO_MODULES=false`、`VITE_API_BASE_URL=https://api.chengxinjian.com/api/v1` 再执行 `uni build -p mp-weixin --mode wechat-release --outDir <新构建目录>`。对新构建执行 `python3 infra/client-trial/prepare-wechat-package.py <新构建目录>`（需要 Pillow），再以 `node apps/mobile/scripts/check-mp-components.cjs <新构建目录>` 检查组件。上传包启用压缩，排除开发样片目录，并对较大的 JPEG 重新编码以符合微信主包大小限制。图片尺寸和引用路径均保留。平台体验码指向当前选中的体验版本，将来切换版本需再核对版本号。
+
+云机先完成体验库备份及临时库恢复，再用同一仓库结构运行 `python3 infra/client-trial/sync-demo.py`。该脚本复核联调目录、批准状态和固定文件，使用体验库自己的禁用审计账号幂等写入清单及热搜词。课程、封面、音轨的来源、许可及摘要分别见[课程清单](staging-flower-course-2026-12-02.md)和[三段音频清单](staging-practice-audio-assets.md)。联调库中个人数据独立保留。同步时两套环境的公告、公共混音预设和会员计划均为空。
