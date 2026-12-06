@@ -35,6 +35,8 @@ services:
       DB_PASSWORD: ${TRIAL_DB_PASSWORD:?}
       WX_APP_ID: ${WX_APP_ID:?}
       WX_APP_SECRET: ${WX_APP_SECRET:?}
+      APP_PRACTICE_CHECKIN_SECONDS: "10"
+      APP_PRACTICE_RULE_VERSION: "client-trial-10s-20261206"
       APP_DEMO_COURSE_ENABLED: "true"
       APP_DEMO_AUDIO_ENABLED: "true"
       MEDIA_PUBLIC_ORIGIN: https://api.chengxinjian.com

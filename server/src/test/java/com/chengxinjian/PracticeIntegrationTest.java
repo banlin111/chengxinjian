@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     "spring.datasource.url=${TEST_DB_URL:jdbc:h2:mem:practice;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1}",
     "spring.datasource.username=${TEST_DB_USERNAME:sa}", "spring.datasource.password=${TEST_DB_PASSWORD:}",
     "spring.datasource.driver-class-name=${TEST_DB_DRIVER:org.h2.Driver}", "app.auth.bootstrap-username=practice-fixture","app.auth.bootstrap-password=practice-integration-only",
-    "app.auth.local-captcha-ticket=practice-integration-ticket","app.practice.checkin-seconds=12", "app.practice.rule-version=test-only"})
+    "app.auth.local-captcha-ticket=practice-integration-ticket","app.practice.checkin-seconds=10", "app.practice.rule-version=test-only"})
 @AutoConfigureMockMvc @ActiveProfiles("local")
 class PracticeIntegrationTest {
     static final String BASE = "/api/v1/practice/sessions";
@@ -75,7 +75,7 @@ class PracticeIntegrationTest {
         String path = "/api/v1/bootstrap?clientVersion=0.1.0&sdkVersion=3.6.0";
         var data = http(get(path + "&platform=wechat_ios"), null, null, 200).path("data");
         assertThat(data.path("serverTime").asText()).isEqualTo(START.toString());
-        assertThat(data.path("practiceRules").path("checkinSeconds").asInt()).isEqualTo(12);
+        assertThat(data.path("practiceRules").path("checkinSeconds").asInt()).isEqualTo(10);
         assertThat(data.path("practiceRules").path("ruleVersion").asText()).isEqualTo("test-only");
         assertThat(data.path("practiceRules").path("minTimerSeconds").asInt()).isEqualTo(1);
         assertThat(data.path("capabilities").path("maxMixTracks").asInt()).isEqualTo(5);
@@ -257,6 +257,28 @@ class PracticeIntegrationTest {
         send(id,2,"finish",0,0);
         jdbc.update("UPDATE app_user SET status='banned' WHERE id=?", owner);
         http(get(BASE+"/"+id),token,null,403);
+    }
+
+    @Test void tenCumulativeSecondsUnlockOneDailyCheckin() throws Exception {
+        time(10); // Start at Shanghai midnight.
+        String first = start(9);
+        time(19);
+        assertThat(send(first, 1, "finish", 9, 19).path("checkinEligible").asBoolean()).isFalse();
+        String route = "/api/v1/checkins";
+        assertThat(write(route, uuid(), Map.of("practiceSessionId", first), 409).asText()).isEqualTo("CHECKIN_NOT_ELIGIBLE");
+
+        String second = start(1);
+        time(20);
+        assertThat(send(second, 1, "finish", 1, 20).path("checkinEligible").asBoolean()).isTrue();
+        var body = Map.of("practiceSessionId", second);
+        String key = uuid();
+        var receipt = write(route, key, body, 200);
+        assertThat(receipt.path("creditedSeconds").asInt()).isEqualTo(10);
+        assertThat(receipt.path("alreadyCheckedIn").asBoolean()).isFalse();
+        assertThat(receipt.path("rewards").size()).isZero();
+        assertThat(write(route, key, body, 200)).isEqualTo(receipt);
+        assertThat(write(route, uuid(), body, 200).path("alreadyCheckedIn").asBoolean()).isTrue();
+        assertThat(stats(token).path("checkinDays").asInt()).isOne();
     }
 
     @Test void explicitCheckinRacesAndCrossDayRetryKeepOneFactAndNoRewards() throws Exception {

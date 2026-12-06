@@ -71,3 +71,11 @@
 | ⑦ 上线验收 | 尚待验证 | 登录后成功打卡、重复打卡仅保留一条，以及首页和日历同步刷新，仍需在启用已确认规则的体验版真机验收。 |
 
 甲方产品对接人需确认体验环境按上海自然日累计多少有效练习时间算达标。后端已有独立时长阈值和规则版本，奖励可继续关闭。前端对接位置为联调分支的 `apps/mobile/src/pages/practice/index.vue` 和现有练习完成界面。用本人 `practiceSessionId` 调用 `POST /api/v1/checkins`，提供 UUID 格式的 `Idempotency-Key`，同一请求重试复用。规则未启用应提示 503 / `PRACTICE_RULE_UNCONFIGURED`，未达标应提示 409 / `CHECKIN_NOT_ELIGIBLE`。成功后按回执更新当天状态，复核首页、周记录和月历。
+
+### 体验规则更新 · 上海自然日累计 10 个有效秒
+
+仅 `cxj_client_trial` 体验 Compose 配置启用 `checkinSeconds=10`、`ruleVersion=client-trial-10s-20261206`。仍使用 V24 的每日唯一记录和原打卡接口。奖励继续关闭。变更前已备份体验库并独立恢复，核对迁移 V24 成功和 1 个用户，随后仅重建体验应用容器。
+
+联调前端提交 [a73a9fe](https://github.com/banlin111/chengxinjian/commit/a73a9feb7ff6b5eca6e234e5390ae56132889f8f) 沿用首页卡片、练习页周历和原有练习播放器。登录账号从练习服务取得真实资格，达标时周历卡片显示“今日打卡”。点击后以本人练习 ID、UUID 幂等键请求 `POST /api/v1/checkins`；成功后刷新周历，返回首页会重新读取 `GET /api/v1/home`。“开始练习”继续打开原播放器。
+
+本地隔离库的 `PracticeIntegrationTest` 16 项通过。新增用例先完成 9 秒验证 409，再完成另一场 1 秒练习验证打卡成功，核对相同键重试、换键重复提交、日期唯一和空奖励。实际升级后的真机回执与验收结果见后续记录。
